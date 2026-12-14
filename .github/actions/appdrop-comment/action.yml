@@ -1,0 +1,85 @@
+name: appdrop-comment
+description: >-
+  Upload a pull request build to appdrop.sh and post the install link and QR
+  code on the pull request, updating the earlier comment if there is one.
+  The calling job needs `pull-requests: write`.
+
+inputs:
+  file:
+    description: Path to the .apk or .ipa.
+    required: true
+  project:
+    description: appdrop project bucket.
+    required: true
+  name:
+    description: Build name shown on the install page.
+    required: true
+  marker:
+    description: Hidden HTML comment that identifies this platform's PR comment.
+    required: true
+  heading:
+    description: Heading of the PR comment (markdown).
+    required: true
+  hint:
+    description: Sentence after the install link telling the tester what to do with it.
+    required: true
+  appdrop-url:
+    description: appdrop server URL.
+    required: true
+  appdrop-token:
+    description: appdrop upload token.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Upload to appdrop.sh
+      id: upload
+      shell: bash
+      env:
+        APPDROP_URL: ${{ inputs.appdrop-url }}
+        APPDROP_TOKEN: ${{ inputs.appdrop-token }}
+        APPDROP_FILE: ${{ inputs.file }}
+        APPDROP_PROJECT: ${{ inputs.project }}
+        APPDROP_NAME: ${{ inputs.name }}
+        APPDROP_NOTES: PR #${{ github.event.pull_request.number }} @ ${{ github.event.pull_request.head.sha }}
+        APPDROP_EXPIRY: '90'
+      run: |
+        out=$(make appdrop-upload)
+        echo "$out"
+        link=$(jq -er '.install_link' <<<"$out")
+        echo "install_link=$link" >> "$GITHUB_OUTPUT"
+
+    - name: Comment install link on PR
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        LINK: ${{ steps.upload.outputs.install_link }}
+        MARKER: ${{ inputs.marker }}
+        HEADING: ${{ inputs.heading }}
+        HINT: ${{ inputs.hint }}
+      with:
+        script: |
+          const { LINK: link, MARKER: marker, HEADING: heading, HINT: hint } = process.env;
+          const qr = link.replace('/install/', '/og/install/') + '.png';
+          const body = [
+            marker,
+            `### ${heading}`,
+            ``,
+            `<a href="${link}"><img src="${qr}" width="240" height="240" alt="Install QR"></a>`,
+            ``,
+            `[Install link](${link}). ${hint}`,
+          ].join('\n');
+          const issue = {
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            issue_number: context.issue.number,
+          };
+          const comments = await github.paginate(github.rest.issues.listComments, { ...issue, per_page: 100 });
+          const existing = comments.find(c => c.body && c.body.includes(marker));
+          if (existing) {
+            await github.rest.issues.updateComment({
+              owner: issue.owner, repo: issue.repo, comment_id: existing.id, body,
+            });
+          } else {
+            await github.rest.issues.createComment({ ...issue, body });
+          }

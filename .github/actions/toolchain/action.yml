@@ -1,0 +1,101 @@
+name: toolchain
+description: >-
+  Go, Node and yarn for every job, plus the Android or iOS extras on request.
+  Go, Node and Java versions are not written here: they come from
+  backend/go.mod and .tool-versions, the same files flake.nix reads, so CI and
+  the nix shell (local dev, F-Droid) cannot drift apart. Xcode and a
+  ruby >= 3.2 come from the macOS runner image.
+
+inputs:
+  android:
+    description: Also set up the JDK, Android SDK/NDK, the Gradle wrapper and patch-node-modules.
+    required: false
+    default: 'false'
+  ios:
+    description: Also install CocoaPods and fastlane from the repo Gemfile as ./bin binstubs.
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: backend/go.mod
+        cache: false
+
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .tool-versions
+        # The runner image bakes one Node per major. Without this the baked,
+        # possibly stale, patch release wins over the current one.
+        check-latest: true
+        package-manager-cache: false
+
+    - name: Enable corepack (yarn version from package.json#packageManager)
+      shell: bash
+      run: corepack enable
+
+    - if: inputs.android == 'true'
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version-file: .tool-versions
+
+    # The one place the Android SDK versions are written. The NDK is r27b,
+    # the same one the F-Droid recipe asks for.
+    - name: Android SDK versions
+      id: sdk
+      if: inputs.android == 'true'
+      shell: bash
+      run: |
+        {
+          echo "platform=android-36"
+          echo "build_tools=36.0.0"
+          echo "ndk=27.1.12297006"
+        } >> "$GITHUB_OUTPUT"
+
+    - if: inputs.android == 'true'
+      uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      with:
+        packages: >-
+          platform-tools
+          platforms;${{ steps.sdk.outputs.platform }}
+          build-tools;${{ steps.sdk.outputs.build_tools }}
+          ndk;${{ steps.sdk.outputs.ndk }}
+
+    - name: Export NDK, aapt2, Gradle wrapper, patch-node-modules
+      if: inputs.android == 'true'
+      shell: bash
+      env:
+        NDK: ${{ steps.sdk.outputs.ndk }}
+        BUILD_TOOLS: ${{ steps.sdk.outputs.build_tools }}
+        # The F-Droid build runs this helper from the flake, where nixpkgs
+        # (flake.lock) ships fdroidserver 2.4.5 plus later commits. Bump the
+        # two together.
+        FDROIDSERVER_VERSION: 2.4.6
+      run: |
+        {
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK"
+          echo "AAPT2=$ANDROID_HOME/build-tools/$BUILD_TOOLS/aapt2"
+          echo "GRADLE=./gradlew"
+        } >> "$GITHUB_ENV"
+
+        venv="$HOME/.cache/syncup-fdroid-venv"
+        [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+        "$venv/bin/pip" install --quiet "fdroidserver==$FDROIDSERVER_VERSION"
+        mkdir -p "$RUNNER_TEMP/bin"
+        printf '#!/bin/sh\nexec "%s/bin/python" "%s/nix/patch-node-modules.py" "$@"\n' \
+          "$venv" "$GITHUB_WORKSPACE" > "$RUNNER_TEMP/bin/patch-node-modules"
+        chmod +x "$RUNNER_TEMP/bin/patch-node-modules"
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+    - name: Install gems (CocoaPods, fastlane)
+      if: inputs.ios == 'true'
+      shell: bash
+      run: |
+        bundle config set --local path "$HOME/.cache/syncup-bundle"
+        bundle install
+        bundle binstubs cocoapods fastlane --force
+        echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"

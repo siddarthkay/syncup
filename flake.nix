@@ -46,6 +46,11 @@
           in
           if pkgs.go.version != pinnedGo then pkgs.go else pkgs.${previous};
 
+        # Node and Java: the majors in .tool-versions, which CI's setup-node
+        # and setup-java read as well.
+        nodeAttr = "nodejs_${builtins.head (pin ./.tool-versions "nodejs[[:space:]]+([0-9]+).*")}";
+        jdkAttr = "jdk${builtins.head (pin ./.tool-versions "java[[:space:]]+[a-z]*-?([0-9]+).*")}";
+
         gradleOverlay = final: prev: {
           gradle = final.stdenv.mkDerivation {
             pname = "gradle";
@@ -61,7 +66,7 @@
               cp -r . $out/libexec/gradle/
               mkdir -p $out/bin
               makeWrapper $out/libexec/gradle/bin/gradle $out/bin/gradle \
-                --set JAVA_HOME ${final.jdk17.home}
+                --set JAVA_HOME ${final.${jdkAttr}.home}
             '';
           };
         };
@@ -95,11 +100,11 @@
             gotools
 
             # Node
-            nodejs_22
+            pkgs.${nodeAttr}
             corepack
 
             # Java (Android builds)
-            jdk17
+            pkgs.${jdkAttr}
             gradle
 
             # F-Droid source-tree prep (called from the F-Droid build).
@@ -122,7 +127,7 @@
           ];
 
           shellHook = ''
-            export JAVA_HOME=${pkgs.jdk17.home}
+            export JAVA_HOME=${pkgs.${jdkAttr}.home}
             export PATH="$JAVA_HOME/bin:$PATH"
 
             export GOPATH="$HOME/gopath"

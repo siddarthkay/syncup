@@ -138,8 +138,9 @@ bundle-android: install
 		-PreactNativeArchitectures=$(ANDROID_BUNDLE_ABIS)
 	@echo "✓ Android AAB built at $(ANDROID_AAB)"
 
-# PR builds: release-signed APK with a .pr applicationId suffix so it sits
-# alongside the production app on a tester's device.
+# PR builds: release-type APK with a .pr applicationId suffix so it sits
+# alongside the production app on a tester's device. Signed with
+# RELEASE_KEYSTORE_* when set, otherwise with debug.keystore (what CI does).
 pr-android: install
 	@echo "Building Android PR APK (applicationId suffix .pr)..."
 	@cd android && $(GRADLE) assembleRelease --no-daemon \

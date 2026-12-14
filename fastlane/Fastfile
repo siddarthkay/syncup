@@ -116,12 +116,15 @@ platform :ios do
     params = {
       type:           "adhoc",
       app_identifier: PR_BID,
-      api_key:        asc_api_key,
       readonly:       is_ci,
     }
     if is_ci
       params[:keychain_name]     = keychain_name
       params[:keychain_password] = keychain_password
+    else
+      # Only a read/write match talks to App Store Connect (to create or
+      # renew). CI is read-only, so PR builds run without the API key.
+      params[:api_key] = asc_api_key
     end
     match(params)
   end

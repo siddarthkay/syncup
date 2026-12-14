@@ -1,75 +1,100 @@
 name: ci
 
+# Lint and unit tests for every commit: pull requests, pushes to master, and
+# by hand for any other ref. release.yml does not lint or test again, it waits
+# for this workflow's result on the tagged commit.
+
 on:
   push:
-    branches: [master, main]
+    branches: [master]
   pull_request:
-    branches: [master, main]
+    branches: [master]
+  # For a commit that never went through master or a pull request:
+  #   gh workflow run ci.yml --ref <branch-or-tag>
+  workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # One run per pull request, newest wins. Every other run is keyed on its
+  # commit, so a later push to master never cancels an earlier commit's run.
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 env:
   SYSTEM: '1'
-  DEVELOPER_DIR: ${{ vars.XCODE_DEVELOPER_DIR || '/Applications/Xcode.app/Contents/Developer' }}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  lint-and-typecheck:
-    name: lint + typecheck + go vet
+  check:
+    name: lint + unit tests
     runs-on: bladerunner-linux
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Lint and typecheck
-        run: |
-          cd mobile-app && yarn install --immutable && yarn lint && yarn typecheck
-          cd ../backend && make vet
+      - uses: ./.github/actions/toolchain
 
-  android:
-    name: android build
-    if: github.event_name == 'push'
+      - name: Install JS dependencies
+        run: make -C mobile-app install
+
+      - name: ESLint
+        working-directory: mobile-app
+        run: yarn lint
+
+      - name: Typecheck
+        working-directory: mobile-app
+        run: yarn typecheck
+
+      - name: Go tests + vet
+        run: make test-go
+
+      - name: JS tests
+        run: make test-js
+
+  android-unit:
+    name: android unit tests
     runs-on: bladerunner-linux
-    needs: lint-and-typecheck
-    timeout-minutes: 45
+    timeout-minutes: 30
+    env:
+      # The VM is thrown away after the job; a daemon would only still be
+      # writing to the shared Gradle cache when that happens.
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: ./.github/actions/linux-android-toolchain
-
-      - name: Build Android APK
-        run: make android
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: app-release-${{ github.sha }}
-          path: mobile-app/android/app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-          retention-days: 14
+          persist-credentials: false
 
-  ios:
-    name: ios build
-    if: github.event_name == 'push'
+      - uses: ./.github/actions/toolchain
+        with:
+          android: 'true'
+
+      - name: Install deps
+        run: make setup
+
+      # The app module compiles against gobridge.aar, so the tests need it.
+      - name: Build gobridge.aar
+        run: make -C backend android
+
+      - name: Android unit tests
+        run: make test-android
+
+  ios-unit:
+    name: ios unit tests
     runs-on: bladerunner-macos
-    needs: lint-and-typecheck
-    timeout-minutes: 60
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: ${{ vars.XCODE_DEVELOPER_DIR || '/Applications/Xcode.app/Contents/Developer' }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: ./.github/actions/macos-toolchain
-
-      - name: Clean stale build state
-        run: make clean
-
-      - name: Build iOS app
-        run: make ios
-
-      - name: Upload simulator app
-        uses: actions/upload-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: syncup-${{ github.sha }}
-          path: mobile-app/ios/build/Build/Products/Release-iphonesimulator/syncup.app
-          if-no-files-found: error
-          retention-days: 14
+          persist-credentials: false
+
+      - name: iOS unit tests
+        run: make test-ios

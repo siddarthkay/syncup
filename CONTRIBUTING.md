@@ -44,8 +44,8 @@ go vet -tags noassets ./...
 go test -tags noassets ./...
 ```
 
-5. Open a PR against `master`. CI will run lint, typecheck, go vet,
-   and an iOS release build.
+5. Open a PR against `master`. CI will run lint, typecheck, go vet and
+   the unit tests (`make test`).
 
 ## Code style
 

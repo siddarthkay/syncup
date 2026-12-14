@@ -72,7 +72,8 @@ bundle-android:
 	@$(MAKE) -C mobile-app bundle-android \
 		VERSION_NAME=$(VERSION_NAME)
 
-# PR Android build: .pr applicationId suffix, release-signed.
+# PR Android build: .pr applicationId suffix. Signed with RELEASE_KEYSTORE_*
+# when set, otherwise with the debug keystore in the repo (what CI does).
 pr-android:
 	@$(MAKE) -C backend android
 	@$(MAKE) -C mobile-app pr-android \
@@ -129,12 +130,13 @@ ios-pr:
 #   APPDROP_NAME     - human-readable build name
 #   APPDROP_NOTES    - release notes shown on the install page
 #   APPDROP_EXPIRY   - days until the link expires (default 90)
-#   APPDROP_VERSION  - npm spec to install; defaults to "latest"
+#   APPDROP_VERSION  - appdrop-cli version to install from npm
 # Reads APPDROP_URL/APPDROP_TOKEN from env (CI provides them; locally export them).
-APPDROP_VERSION ?= latest
-# Resolve "latest" (or whatever spec) to a concrete version once, so the cache
-# directory is keyed on the actual version. Bumping appdrop-cli on npm
-# auto-invalidates the cache without needing a manual rm.
+# Pinned: this CLI runs in CI with the upload token in its environment, so a
+# new release on npm must not start running there on its own. Bump on purpose.
+APPDROP_VERSION ?= 2.0.1
+# Resolve the spec to a concrete version once, so the cache directory is keyed
+# on the actual version and a bump never reuses an older install.
 APPDROP_RESOLVED := $(shell npm view appdrop-cli@$(APPDROP_VERSION) version 2>/dev/null)
 APPDROP_CACHE    := $(HOME)/.cache/appdrop-cli/$(APPDROP_RESOLVED)
 APPDROP_BIN      := $(APPDROP_CACHE)/node_modules/.bin/appdrop

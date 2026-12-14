@@ -1,0 +1,133 @@
+name: pr build
+
+# Installable builds for pull requests: an Android APK and an iOS IPA with the
+# .pr application id, uploaded to appdrop.sh, with the install link posted on
+# the pull request. Lint and tests live in ci.yml.
+#
+# Not built: drafts, changes that only touch docs or store metadata, and pull
+# requests from forks (they get no secrets, so nothing could be signed or
+# uploaded).
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'fastlane/metadata/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - 'LICENSE'
+
+concurrency:
+  group: pr-build-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  SYSTEM: '1'
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  android:
+    name: android apk
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: bladerunner-linux
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/toolchain
+        with:
+          android: 'true'
+
+      # Same prebuild as the F-Droid recipe, so a change that breaks it shows
+      # up here and not at release time.
+      - name: Install deps + patch node_modules
+        run: |
+          make setup
+          make patch-node-modules
+
+      # No RELEASE_KEYSTORE_* here: the build falls back to the debug keystore
+      # in the repo. The release key only exists in release.yml.
+      - name: Build PR APK (.pr applicationId, debug-signed)
+        run: make pr-android
+
+      - uses: ./.github/actions/appdrop-comment
+        with:
+          file: mobile-app/android/app/build/outputs/apk/release/app-release.apk
+          project: syncup-pr-android
+          name: 'SyncUp Android PR #${{ github.event.pull_request.number }}'
+          marker: '<!-- appdrop-android-install-link -->'
+          heading: '🤖 Android build ready (`.pr` applicationId)'
+          hint: Scan the QR with an Android device, or open the link to download the APK.
+          appdrop-url: ${{ secrets.APPDROP_URL }}
+          appdrop-token: ${{ secrets.APPDROP_TOKEN }}
+
+  ios:
+    name: ios ipa
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: bladerunner-macos
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      DEVELOPER_DIR: ${{ vars.XCODE_DEVELOPER_DIR || '/Applications/Xcode.app/Contents/Developer' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/toolchain
+        with:
+          ios: 'true'
+
+      - uses: ./.github/actions/match-key
+        with:
+          deploy-key: ${{ secrets.MATCH_DEPLOY_KEY }}
+
+      # Ad hoc signing only needs the match repo. The App Store Connect key
+      # stays in release.yml: read-only match never calls the API.
+      - name: Build signed .pr IPA
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          FASTLANE_HIDE_CHANGELOG: '1'
+          FASTLANE_SKIP_UPDATE_CHECK: '1'
+        run: make ios-pr
+
+      - name: Upload raw xcodebuild log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xcodebuild-archive-log-pr-${{ github.run_id }}
+          path: mobile-app/ios/build/xcodebuild-archive.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: ./.github/actions/appdrop-comment
+        with:
+          file: mobile-app/ios/build/ipa/syncup-pr.ipa
+          project: syncup-pr
+          name: 'SyncUp PR #${{ github.event.pull_request.number }}'
+          marker: '<!-- appdrop-ios-install-link -->'
+          heading: '📱 iOS build ready (`.pr` bundle ID)'
+          hint: Scan the QR with an iOS device camera, or open the link on the device.
+          appdrop-url: ${{ secrets.APPDROP_URL }}
+          appdrop-token: ${{ secrets.APPDROP_TOKEN }}

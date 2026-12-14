@@ -1,0 +1,21 @@
+name: match-key
+description: >-
+  Write the fastlane match deploy key to a private file and point git's ssh
+  at it, so the steps that follow can clone the signing repo.
+
+inputs:
+  deploy-key:
+    description: SSH private key with read access to the match repo.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Write match SSH key
+      shell: bash
+      env:
+        MATCH_DEPLOY_KEY: ${{ inputs.deploy-key }}
+      run: |
+        key="$RUNNER_TEMP/match_key"
+        ( umask 077; printf '%s\n' "$MATCH_DEPLOY_KEY" > "$key" )
+        echo "GIT_SSH_COMMAND=ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" >> "$GITHUB_ENV"

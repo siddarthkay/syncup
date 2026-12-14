@@ -4,7 +4,11 @@ GOROOT ?= $(shell $(GO) env GOROOT)
 GOMOBILE ?= $(GOPATH)/bin/gomobile
 GOBIND ?= $(GOPATH)/bin/gobind
 
-export GOTOOLCHAIN = go1.26.10
+# The Go toolchain is pinned in one place: go.mod's toolchain line (its go
+# line when the two are equal and Go drops the former). CI's setup-go reads
+# the same file, and flake.nix reads it to hand the nix shell a launcher that
+# is not this release (see goLauncher there).
+export GOTOOLCHAIN := $(shell awk '$$1 == "toolchain" {t = $$2} $$1 == "go" {g = "go" $$2} END {print (t ? t : g)}' go.mod)
 
 ANDROID_OUTPUT = ../mobile-app/android/app/libs/gobridge.aar
 IOS_OUTPUT = ../mobile-app/ios/Frameworks/Gobridge.xcframework
