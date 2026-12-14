@@ -39,9 +39,21 @@ check-go:
 		echo "Visit: https://golang.org/dl/"; \
 		exit 1; \
 	fi
-	@echo "Go found: $(shell $(GO) version)"
-	@echo "GOROOT: $(GOROOT)"
+	@# Ask go inside the recipe, where GOTOOLCHAIN applies: this is the
+	@# toolchain that compiles the app, not the launcher found on PATH.
+	@echo "Go found: $$($(GO) version)"
+	@echo "GOROOT: $$($(GO) env GOROOT)"
 	@echo "GOPATH: $(GOPATH)"
+	@# nixpkgs patches its Go, and the /nix/store paths of mailcap and
+	@# iana-etc end up in libgojni.so. F-Droid then cannot reproduce the APK
+	@# that CI built with the upstream release. See goLauncher in flake.nix.
+	@case "$$($(GO) env GOROOT)" in \
+		/nix/store/*) \
+			echo "Error: $(GOTOOLCHAIN) resolved to nixpkgs' own Go build, not the upstream release."; \
+			echo "The go on PATH must be a different release from GOTOOLCHAIN, so that go"; \
+			echo "downloads and runs the upstream toolchain."; \
+			exit 1 ;; \
+	esac
 
 # Pin gomobile version explicitly to avoid suprises.
 # Format: v0.0.0-<UTC yyyymmddhhmmss>-<12-char commit prefix>

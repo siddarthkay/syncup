@@ -25,6 +25,12 @@ subprojects {
       def cmakeDsl = project.android.defaultConfig.externalNativeBuild.cmake
       cmakeDsl.cppFlags += [
         "-ffile-prefix-map=${System.getProperty('user.home')}=.",
+        // Headers from the Gradle transforms cache (react-android's prefab
+        // package) put their own path into the libraries through __FILE__.
+        // The Gradle user home is not always ~/.gradle (CI keeps it on a
+        // cache disk at /cache/gradle), so map it too, to the string the
+        // line above gives for ~/.gradle.
+        "-ffile-prefix-map=${project.gradle.gradleUserHomeDir}=.gradle",
       ]
       // for Fdroid reproducibility 
       cmakeDsl.arguments += [
