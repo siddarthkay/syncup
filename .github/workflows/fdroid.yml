@@ -1,0 +1,299 @@
+name: fdroid reproducibility
+
+# F-Droid rebuilds every release from the tag and only publishes it when its
+# own APK is the same as the arm64-v8a APK on the GitHub release. This workflow
+# makes that build and that comparison here, in F-Droid's build image, so the
+# answer is known before their pipeline gives it.
+#
+#   gh workflow run fdroid.yml -f tag=v1.2.0
+#
+# The release may still be a draft.
+#
+# mode=resign is for a release that is already out and does not reproduce. The
+# tag cannot change any more, so the only APK F-Droid will accept is its own
+# build of that tag: resign signs that build with the release key and leaves it
+# as an artifact, to put on the release in place of the arm64-v8a APK:
+#
+#   gh workflow run fdroid.yml -f tag=v1.2.0 -f mode=resign
+#   gh run download <run id> -n syncup-1.2.0-arm64-v8a
+#   gh release upload v1.2.0 syncup-1.2.0-arm64-v8a.apk --clobber
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example v1.2.0
+        required: true
+        type: string
+      mode:
+        description: >-
+          verify compares F-Droid's build with the release APK. resign signs
+          F-Droid's build with the release key, to replace a release APK that
+          does not reproduce.
+        type: choice
+        options:
+          - verify
+          - resign
+        default: verify
+
+concurrency:
+  group: fdroid-${{ inputs.tag }}-${{ inputs.mode }}
+  cancel-in-progress: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  FDROID_IMAGE: registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie
+
+jobs:
+  resolve:
+    name: tag + release apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # A draft release, and the APK on it, can only be read with write access.
+      contents: write
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      commit: ${{ steps.tag.outputs.commit }}
+      asset: ${{ steps.tag.outputs.asset }}
+      version_code: ${{ steps.apk.outputs.version_code }}
+    steps:
+      - name: Resolve tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$ ]]; then
+            echo "::error::'$TAG' is not a release tag such as v1.2.0 or v1.2.0-rc1"
+            exit 1
+          fi
+          version=${TAG#v}
+          if ! commit=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha); then
+            echo "::error::there is no tag $TAG"
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "commit=$commit"
+            echo "asset=syncup-$version-arm64-v8a.apk"
+          } >> "$GITHUB_OUTPUT"
+          echo "$TAG is $commit"
+
+      - name: Download the release APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          ASSET: ${{ steps.tag.outputs.asset }}
+        run: |
+          if ! gh release download "$TAG" --pattern "$ASSET" --dir reference; then
+            echo "::error::no $ASSET on a release for $TAG; the release workflow has to finish first"
+            exit 1
+          fi
+
+      # F-Droid's recipe is pinned to the versionCode of the release APK.
+      - name: Read versionCode
+        id: apk
+        env:
+          ASSET: ${{ steps.tag.outputs.asset }}
+        run: |
+          aapt2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
+          code=$("$aapt2" dump badging "reference/$ASSET" |
+            sed -n "s/^package:.* versionCode='\([0-9]*\)'.*/\1/p")
+          if [ -z "$code" ]; then
+            echo "::error::no versionCode in $ASSET"
+            exit 1
+          fi
+          echo "version_code=$code" >> "$GITHUB_OUTPUT"
+          echo "versionCode $code"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reference
+          path: reference/${{ steps.tag.outputs.asset }}
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    name: build like f-droid
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: reference
+          path: reference
+
+      # The build writes about 15 GB in the container: the nix store, the NDK,
+      # node_modules and the Gradle caches.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          df -h /
+
+      - name: Build and compare in F-Droid's image
+        env:
+          MODE: ${{ inputs.mode }}
+          REPRO_VERSION_NAME: ${{ needs.resolve.outputs.version }}
+          REPRO_VERSION_CODE: ${{ needs.resolve.outputs.version_code }}
+          REPRO_COMMIT: ${{ needs.resolve.outputs.commit }}
+          ASSET: ${{ needs.resolve.outputs.asset }}
+        run: |
+          mkdir -p out
+          args=(
+            --rm
+            -e REPRO_VERSION_NAME -e REPRO_VERSION_CODE -e REPRO_COMMIT
+            -v "$PWD/scripts/fdroid-repro.sh:/fdroid-repro.sh:ro"
+            -v "$PWD/reference:/reference:ro"
+            -v "$PWD/out:/out"
+          )
+          # resign replaces the release APK, so there is nothing to compare yet.
+          if [ "$MODE" = verify ]; then
+            args+=(-e "REPRO_REFERENCE=/reference/$ASSET")
+          fi
+          docker run "${args[@]}" "$FDROID_IMAGE" bash /fdroid-repro.sh
+
+      - name: Summary
+        if: always()
+        env:
+          TAG: ${{ inputs.tag }}
+          ASSET: ${{ needs.resolve.outputs.asset }}
+        run: |
+          result=$(cat out/result 2>/dev/null || echo error)
+          {
+            case "$result" in
+              reproducible) echo "### $TAG reproduces: F-Droid's build is the same as $ASSET" ;;
+              different) echo "### $TAG does not reproduce: F-Droid's build differs from $ASSET" ;;
+              built) echo "### $TAG built the way F-Droid builds it" ;;
+              *) echo "### $TAG: F-Droid's build failed" ;;
+            esac
+            if [ -f out/sha256 ]; then
+              printf '\nF-Droid build:\n\n~~~\n'
+              cat out/sha256
+              echo '~~~'
+            fi
+            if [ -f out/diff.txt ]; then
+              printf '\n~~~\n'
+              head -n 60 out/diff.txt
+              echo '~~~'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: fdroid-build
+          path: out/
+          if-no-files-found: warn
+          retention-days: 7
+
+  sign:
+    name: sign f-droid's build
+    if: inputs.mode == 'resign'
+    needs: [resolve, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fdroid-build
+          path: out
+
+      # Same signature the Gradle build gives the release APK: v2 only. The
+      # alignment has to stay as it is: F-Droid copies this signature onto its
+      # own build, and it only verifies there if no other byte has moved.
+      - name: Sign with the release key
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          VERSION_CODE: ${{ needs.resolve.outputs.version_code }}
+          ASSET: ${{ needs.resolve.outputs.asset }}
+        run: |
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          dirname "$apksigner" >> "$GITHUB_PATH"
+          keystore="$RUNNER_TEMP/release.keystore"
+          (umask 077 && printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$keystore")
+          trap 'rm -f "$keystore"' EXIT
+          mkdir -p dist
+          "$apksigner" sign \
+            --ks "$keystore" \
+            --ks-pass env:RELEASE_KEYSTORE_PASSWORD \
+            --ks-key-alias "$RELEASE_KEY_ALIAS" \
+            --key-pass env:RELEASE_KEY_PASSWORD \
+            --v1-signing-enabled false \
+            --v2-signing-enabled true \
+            --v3-signing-enabled false \
+            --v4-signing-enabled false \
+            --alignment-preserved true \
+            --out "dist/$ASSET" \
+            "out/com.siddarthkay.syncup_$VERSION_CODE.apk"
+
+      # F-Droid's check: the signature of the signed APK, copied onto the build
+      # it came from, has to verify, and the key has to be the one fdroiddata
+      # allows.
+      - name: Verify the way F-Droid does
+        env:
+          VERSION_CODE: ${{ needs.resolve.outputs.version_code }}
+          ASSET: ${{ needs.resolve.outputs.asset }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          echo 'apksigcopier==1.1.1 --hash=sha256:0834bb7d6f3607bb0994cf8cd2e26b8f0c9d481e13b75872e0fa9cec052e519b' \
+            > "$RUNNER_TEMP/requirements.txt"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --no-deps --require-hashes \
+            -r "$RUNNER_TEMP/requirements.txt"
+          "$RUNNER_TEMP/venv/bin/python" -c '
+          import sys
+          import apksigcopier
+          apksigcopier.do_compare(sys.argv[1], sys.argv[2], unsigned=True)
+          ' "dist/$ASSET" "out/com.siddarthkay.syncup_$VERSION_CODE.apk"
+          echo "the signature verifies on F-Droid's build"
+
+          # "Signer #1 certificate SHA-256 digest: ..." up to build-tools 36,
+          # "V2 Signer: certificate SHA-256 digest: ..." from 37.
+          signer=$(apksigner verify --print-certs "dist/$ASSET" |
+            sed -n 's/^.*certificate SHA-256 digest: //p' | head -n 1)
+          if [ -z "$signer" ] || ! grep -q "$signer" out/metadata.yml; then
+            echo "::error::signed with '$signer', which is not in fdroiddata's AllowedAPKSigningKeys"
+            exit 1
+          fi
+          echo "signed with $signer"
+
+      - name: Summary
+        env:
+          TAG: ${{ inputs.tag }}
+          ASSET: ${{ needs.resolve.outputs.asset }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          {
+            echo "### $ASSET signed from F-Droid's build of $TAG"
+            printf '\n~~~\n'
+            (cd dist && sha256sum "$ASSET")
+            printf '~~~\n\nTo put it on the release:\n\n~~~\n'
+            echo "gh run download $RUN_ID -n ${ASSET%.apk}"
+            echo "gh release upload $TAG $ASSET --clobber"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: syncup-${{ needs.resolve.outputs.version }}-arm64-v8a
+          path: dist/${{ needs.resolve.outputs.asset }}
+          if-no-files-found: error
+          retention-days: 14
