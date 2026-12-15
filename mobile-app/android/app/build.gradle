@@ -47,6 +47,12 @@ android {
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
+    // A build with an applicationId suffix is installed beside the store
+    // build, so it also gets its own name on the launcher: src/pr/res
+    // overrides app_name with "SyncUp PR". Without the suffix nothing changes.
+    if (findProperty('applicationIdSuffix')) {
+        sourceSets.release.res.srcDir 'src/pr/res'
+    }
     signingConfigs {
         debug {
             storeFile file('debug.keystore')

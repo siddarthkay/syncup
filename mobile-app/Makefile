@@ -50,6 +50,7 @@ build-ios: install pod-install
 #   TEAM_ID             - Apple developer team ID
 #   MARKETING_VERSION   - CFBundleShortVersionString
 #   BUILD_NUMBER        - CFBundleVersion
+#   DISPLAY_NAME        - optional: name under the icon, instead of SyncUp
 # Match must have already installed the cert + profile before this runs.
 ARCHIVE_PATH = $(XCODE_DERIVEDDATA)/syncup.xcarchive
 IPA_DIR      = $(XCODE_DERIVEDDATA)/ipa
@@ -83,6 +84,7 @@ archive-ios:
 		PRODUCT_BUNDLE_IDENTIFIER=$(BUNDLE_ID) \
 		MARKETING_VERSION=$(MARKETING_VERSION) \
 		CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) \
+		$(if $(DISPLAY_NAME),APP_DISPLAY_NAME="$(DISPLAY_NAME)") \
 		CODE_SIGN_STYLE=Manual \
 		DEVELOPMENT_TEAM=$(TEAM_ID) \
 		PROVISIONING_PROFILE_SPECIFIER="$(PROFILE_NAME)" \

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only used by builds with an applicationId suffix (PR builds); see app/build.gradle. -->
+<resources>
+  <string name="app_name">SyncUp PR</string>
+</resources>

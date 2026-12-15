@@ -116,6 +116,7 @@ ios-pr:
 	@fastlane match_pr
 	@$(MAKE) -C mobile-app archive-ios \
 		BUNDLE_ID=com.siddarthkay.syncup.pr \
+		DISPLAY_NAME="SyncUp PR" \
 		PROFILE_NAME="match AdHoc com.siddarthkay.syncup.pr" \
 		EXPORT_OPTIONS=ExportOptions-AdHoc.plist \
 		OUTPUT_NAME=syncup-pr.ipa \
