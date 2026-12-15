@@ -37,6 +37,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # SlopCop compares the pull request with its base branch.
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: ./.github/actions/toolchain
@@ -57,6 +59,14 @@ jobs:
 
       - name: JS tests
         run: make test-js
+
+      # Pull requests only: release.yml waits for the run on master, and a
+      # style finding must not hold up a release.
+      - name: SlopCop
+        if: github.event_name == 'pull_request'
+        uses: siddarthkay/slopcop@b366da3f130527f0a0639ad6b4c19c58da0a3a2e # v1.0.1
+        with:
+          version: v1.0.1
 
   android-unit:
     name: android unit tests
