@@ -1,0 +1,33 @@
+name: slopcop inventory
+
+# Keeps one issue, labelled slopcop, listing the findings already on master.
+# Each run rewrites that issue in place, and closes it when nothing is left.
+# Pull requests are checked by ci.yml, on the lines they add.
+#
+#   gh workflow run slopcop-inventory.yml
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  # Two runs at once could each open an issue.
+  group: slopcop-inventory
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  inventory:
+    name: update the inventory issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Reads master through the API, so there is no checkout.
+      - uses: siddarthkay/slopcop@d034a797f6224ef884006d8bf8d2801ac368ccd7 # v1.1.0
+        with:
+          version: v1.1.0
+          mode: inventory
