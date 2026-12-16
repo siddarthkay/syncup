@@ -438,26 +438,20 @@ func (m *MobileAPI) ResolvePath(path string) string {
 // CopyFile copies src to dst. dst must be inside the sandbox; src can be
 // any readable path (needed for photo backup where the source is a
 // system-managed media path outside the sandbox).
-func (m *MobileAPI) CopyFile(src, dst string) string {
+//
+// A positive modTimeMs (Unix milliseconds) becomes the copy's modification
+// time, and on iOS its creation time too; photo backup passes the date the
+// photo was taken. Zero leaves the copy dated now.
+func (m *MobileAPI) CopyFile(src, dst string, modTimeMs int64) string {
 	absDst, err := inSandbox(dst)
 	if err != nil {
 		return marshalErr(err)
 	}
-	if err := os.MkdirAll(filepath.Dir(absDst), 0o755); err != nil {
-		return marshalErr(err)
+	var modTime time.Time
+	if modTimeMs > 0 {
+		modTime = time.UnixMilli(modTimeMs)
 	}
-	in, err := os.Open(src)
-	if err != nil {
-		return marshalErr(err)
-	}
-	defer in.Close()
-	out, err := os.Create(absDst)
-	if err != nil {
-		return marshalErr(err)
-	}
-	defer out.Close()
-	if _, err := io.Copy(out, in); err != nil {
-		os.Remove(absDst)
+	if err := copyFileTo(src, absDst, modTime); err != nil {
 		return marshalErr(err)
 	}
 	b, _ := json.Marshal(fsResultJSON{Path: absDst})

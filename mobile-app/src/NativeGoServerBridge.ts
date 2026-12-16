@@ -12,7 +12,7 @@ export interface Spec extends TurboModule {
   readonly listSubdirs: (path: string) => string;
   readonly mkdirSubdir: (parent: string, name: string) => string;
   readonly removeDir: (path: string) => string;
-  readonly copyFile: (src: string, dst: string) => string;
+  readonly copyFile: (src: string, dst: string, modTimeMs: number) => string;
   readonly resolvePath: (path: string) => string;
   readonly zipDir: (srcDir: string, dstPath: string) => string;
   readonly setSuspended: (suspended: boolean) => void;

@@ -226,11 +226,11 @@ static Class GobridgeMobileAPIClass;
   }
 }
 
-+ (NSString *)copyFile:(NSString *)src dst:(NSString *)dst {
++ (NSString *)copyFile:(NSString *)src dst:(NSString *)dst modTimeMs:(int64_t)modTimeMs {
   @try {
     id api = [self api];
     if (!api) return @"{\"error\":\"bridge not initialized\"}";
-    return [api copyFile:(src ?: @"") dst:(dst ?: @"")] ?: @"{\"error\":\"nil result\"}";
+    return [api copyFile:(src ?: @"") dst:(dst ?: @"") modTimeMs:modTimeMs] ?: @"{\"error\":\"nil result\"}";
   } @catch (NSException *exception) {
     return @"{\"error\":\"exception\"}";
   }

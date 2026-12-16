@@ -122,9 +122,12 @@ class GoServerBridgeModule(reactContext: ReactApplicationContext) :
         }
     }
 
-    override fun copyFile(src: String, dst: String): String {
+    override fun copyFile(src: String, dst: String, modTimeMs: Double): String {
         return try {
-            mobileAPI.copyFile(src, dst) ?: "{\"error\":\"nil result\"}"
+            // JS numbers are doubles; anything that is not a usable timestamp
+            // means "leave the copy dated now", which is what 0 tells the Go side.
+            val t = if (modTimeMs.isFinite() && modTimeMs > 0) modTimeMs.toLong() else 0L
+            mobileAPI.copyFile(src, dst, t) ?: "{\"error\":\"nil result\"}"
         } catch (e: Exception) {
             android.util.Log.e(NAME, "copyFile failed", e)
             "{\"error\":\"${e.message}\"}"

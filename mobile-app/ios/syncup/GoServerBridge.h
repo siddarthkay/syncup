@@ -19,7 +19,7 @@ public:
     facebook::jsi::String listSubdirs(facebook::jsi::Runtime &rt, facebook::jsi::String path);
     facebook::jsi::String mkdirSubdir(facebook::jsi::Runtime &rt, facebook::jsi::String parent, facebook::jsi::String name);
     facebook::jsi::String removeDir(facebook::jsi::Runtime &rt, facebook::jsi::String path);
-    facebook::jsi::String copyFile(facebook::jsi::Runtime &rt, facebook::jsi::String src, facebook::jsi::String dst);
+    facebook::jsi::String copyFile(facebook::jsi::Runtime &rt, facebook::jsi::String src, facebook::jsi::String dst, double modTimeMs);
     facebook::jsi::String resolvePath(facebook::jsi::Runtime &rt, facebook::jsi::String path);
     facebook::jsi::String zipDir(facebook::jsi::Runtime &rt, facebook::jsi::String srcDir, facebook::jsi::String dstPath);
     void setSuspended(facebook::jsi::Runtime &rt, bool suspended);

@@ -11,7 +11,7 @@ export interface GoServerBridgeInterface {
   listSubdirs(path: string): string;
   mkdirSubdir(parent: string, name: string): string;
   removeDir(path: string): string;
-  copyFile(src: string, dst: string): string;
+  copyFile(src: string, dst: string, modTimeMs: number): string;
   resolvePath(path: string): string;
   zipDir(srcDir: string, dstPath: string): string;
   setSuspended(suspended: boolean): void;
@@ -100,8 +100,8 @@ class GoServerBridgeJSI implements GoServerBridgeInterface {
     return NativeGoServerBridge.removeDir(path);
   }
 
-  copyFile(src: string, dst: string): string {
-    return NativeGoServerBridge.copyFile(src, dst);
+  copyFile(src: string, dst: string, modTimeMs: number): string {
+    return NativeGoServerBridge.copyFile(src, dst, modTimeMs);
   }
 
   resolvePath(path: string): string {

@@ -12,7 +12,7 @@
 + (NSString *)listSubdirs:(NSString *)path;
 + (NSString *)mkdirSubdir:(NSString *)parent name:(NSString *)name;
 + (NSString *)removeDir:(NSString *)path;
-+ (NSString *)copyFile:(NSString *)src dst:(NSString *)dst;
++ (NSString *)copyFile:(NSString *)src dst:(NSString *)dst modTimeMs:(int64_t)modTimeMs;
 + (NSString *)resolvePath:(NSString *)path;
 + (NSString *)zipDir:(NSString *)srcDir dstPath:(NSString *)dstPath;
 + (void)setSuspended:(BOOL)suspended;
