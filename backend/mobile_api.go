@@ -441,17 +441,14 @@ func (m *MobileAPI) ResolvePath(path string) string {
 //
 // A positive modTimeMs (Unix milliseconds) becomes the copy's modification
 // time, and on iOS its creation time too; photo backup passes the date the
-// photo was taken. Zero leaves the copy dated now.
-func (m *MobileAPI) CopyFile(src, dst string, modTimeMs int64) string {
+// photo was taken. Zero leaves the copy dated now. It is a float64 because
+// it is a JS number, handed through by both platforms unchanged.
+func (m *MobileAPI) CopyFile(src, dst string, modTimeMs float64) string {
 	absDst, err := inSandbox(dst)
 	if err != nil {
 		return marshalErr(err)
 	}
-	var modTime time.Time
-	if modTimeMs > 0 {
-		modTime = time.UnixMilli(modTimeMs)
-	}
-	if err := copyFileTo(src, absDst, modTime); err != nil {
+	if err := copyFileTo(src, absDst, timeFromJSMillis(modTimeMs)); err != nil {
 		return marshalErr(err)
 	}
 	b, _ := json.Marshal(fsResultJSON{Path: absDst})

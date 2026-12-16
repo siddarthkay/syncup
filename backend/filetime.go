@@ -8,6 +8,18 @@ import (
 	"time"
 )
 
+// maxJSMillis is the latest time a JS Date can hold.
+const maxJSMillis = 8.64e15
+
+// timeFromJSMillis is the zero time for anything that is not a date a JS
+// Date could hold after 1970: zero, a negative number, NaN, an infinity.
+func timeFromJSMillis(ms float64) time.Time {
+	if !(ms > 0 && ms <= maxJSMillis) {
+		return time.Time{}
+	}
+	return time.UnixMilli(int64(ms))
+}
+
 // copyFileTo copies src to dst, creating dst's directory when needed.
 //
 // A non-zero modTime becomes the copy's modification time, and its creation

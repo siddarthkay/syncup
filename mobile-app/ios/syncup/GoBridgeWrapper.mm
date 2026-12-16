@@ -226,7 +226,7 @@ static Class GobridgeMobileAPIClass;
   }
 }
 
-+ (NSString *)copyFile:(NSString *)src dst:(NSString *)dst modTimeMs:(int64_t)modTimeMs {
++ (NSString *)copyFile:(NSString *)src dst:(NSString *)dst modTimeMs:(double)modTimeMs {
   @try {
     id api = [self api];
     if (!api) return @"{\"error\":\"bridge not initialized\"}";

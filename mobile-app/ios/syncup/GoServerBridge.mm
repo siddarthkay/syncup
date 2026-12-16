@@ -1,7 +1,6 @@
 #import "GoServerBridge.h"
 #import "GoBridgeWrapper.h"
 #import <react/bridging/Bridging.h>
-#include <cmath>
 
 #ifdef RCT_NEW_ARCH_ENABLED
 GoServerBridgeImpl::GoServerBridgeImpl(std::shared_ptr<facebook::react::CallInvoker> jsInvoker)
@@ -64,10 +63,7 @@ facebook::jsi::String GoServerBridgeImpl::removeDir(facebook::jsi::Runtime &rt, 
 facebook::jsi::String GoServerBridgeImpl::copyFile(facebook::jsi::Runtime &rt, facebook::jsi::String src, facebook::jsi::String dst, double modTimeMs) {
     NSString *s = [NSString stringWithUTF8String:src.utf8(rt).c_str()];
     NSString *d = [NSString stringWithUTF8String:dst.utf8(rt).c_str()];
-    // JS numbers are doubles; anything that is not a usable timestamp means
-    // "leave the copy dated now", which is what 0 tells the Go side.
-    int64_t t = (std::isfinite(modTimeMs) && modTimeMs > 0) ? (int64_t)modTimeMs : 0;
-    NSString *result = [GoBridgeWrapper copyFile:s dst:d modTimeMs:t];
+    NSString *result = [GoBridgeWrapper copyFile:s dst:d modTimeMs:modTimeMs];
     return facebook::jsi::String::createFromUtf8(rt, [result UTF8String]);
 }
 

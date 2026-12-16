@@ -60,11 +60,6 @@ export function zipDir(srcDir: string, dstPath: string): string {
   return r.path;
 }
 
-/**
- * Copy `src` to `dst`. A positive `modifiedMs` (milliseconds since the epoch)
- * becomes the copy's modification time, and on iOS its creation time too;
- * without it the copy is dated now.
- */
 export function copyFile(src: string, dst: string, modifiedMs = 0): string {
   const r = parse(GoBridge.copyFile(src, dst, modifiedMs));
   if (r.error) throw new Error(r.error);

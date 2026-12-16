@@ -1,6 +1,7 @@
 package gobridge
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -74,5 +75,20 @@ func TestCopyFileToMissingSourceLeavesNoFile(t *testing.T) {
 	}
 	if _, statErr := os.Stat(dst); !os.IsNotExist(statErr) {
 		t.Errorf("destination exists after a failed copy (stat error: %v)", statErr)
+	}
+}
+
+func TestTimeFromJSMillis(t *testing.T) {
+	taken := time.Date(2021, 3, 4, 5, 6, 7, 0, time.UTC)
+	if got := timeFromJSMillis(float64(taken.UnixMilli())); !got.Equal(taken) {
+		t.Errorf("timeFromJSMillis(%d) = %v, want %v", taken.UnixMilli(), got.UTC(), taken)
+	}
+
+	// Everything a JS caller can send that is not a date: the copy stays
+	// dated now, it does not get a date in 1970 or a garbage one.
+	for _, ms := range []float64{0, -1, math.NaN(), math.Inf(1), math.Inf(-1), 1e300} {
+		if got := timeFromJSMillis(ms); !got.IsZero() {
+			t.Errorf("timeFromJSMillis(%v) = %v, want the zero time", ms, got)
+		}
 	}
 }

@@ -5,10 +5,10 @@ import { FolderStructure, runBackup } from '../PhotoBackup';
 jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
 jest.mock('@react-native-async-storage/async-storage', () => ({
   __esModule: true,
-  default: { getItem: jest.fn(async () => null), setItem: jest.fn(async () => undefined) },
+  default: { getItem: jest.fn(async () => null), setItem: jest.fn() },
 }));
 jest.mock('expo-file-system/legacy', () => ({
-  makeDirectoryAsync: jest.fn(async () => undefined),
+  makeDirectoryAsync: jest.fn(),
   getInfoAsync: jest.fn(async () => ({ exists: false })),
 }));
 jest.mock('expo-media-library/legacy', () => ({
