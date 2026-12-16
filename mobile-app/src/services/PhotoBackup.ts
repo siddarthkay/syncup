@@ -3,7 +3,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { assetUriToPath } from '../fs/assetSourcePath';
-import { assetFileTimeMs, mediaTimeMs } from '../fs/assetTime';
+import { assetFileTimeMs } from '../fs/assetTime';
 import { copyFile } from '../fs/bridgeFs';
 
 export type FolderStructure = 'flat' | 'byDate' | 'byYearMonth';
@@ -26,9 +26,6 @@ export interface BackupProgress {
   errorMessage?: string;
   lastSkipReason?: string;
 }
-
-// Media-library times are milliseconds on iOS, seconds on some Android versions.
-const TIMES_MAY_BE_SECONDS = Platform.OS !== 'ios';
 
 const CONFIG_KEY = 'photoBackup:config';
 const BACKED_UP_KEY = 'photoBackup:assetIds';
@@ -71,7 +68,7 @@ function destPath(
   structure: FolderStructure,
 ): string {
   const name = asset.filename;
-  const date = new Date(mediaTimeMs(asset.creationTime, TIMES_MAY_BE_SECONDS));
+  const date = new Date(assetFileTimeMs(asset));
 
   switch (structure) {
     case 'byDate': {
@@ -230,7 +227,7 @@ export async function runBackup(
       // Date the copy like the photo, not like the backup run: the file time
       // is what syncs to the other devices, and what a gallery there shows
       // for a picture without EXIF data.
-      const takenMs = assetFileTimeMs(asset, TIMES_MAY_BE_SECONDS);
+      const takenMs = assetFileTimeMs(asset);
       for (const srcPath of candidates) {
         try {
           copyFile(srcPath, dstPath, takenMs);
