@@ -1,8 +1,10 @@
 name: slopcop inventory
 
-# Keeps one issue, labelled slopcop, listing the findings already on master.
+# Keeps one issue, labelled slopcop, listing every finding already on master.
 # Each run rewrites that issue in place, and closes it when nothing is left.
-# Pull requests are checked by ci.yml, on the lines they add.
+# Pull requests are checked by ci.yml, on the lines they add. Both use the
+# same SlopCop version and linters, so the issue and a pull request agree:
+# bump them together.
 #
 #   gh workflow run slopcop-inventory.yml
 
@@ -20,14 +22,34 @@ permissions:
   contents: read
   issues: write
 
+env:
+  SYSTEM: '1'
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   inventory:
     name: update the inventory issue
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The same runner as ci.yml's lint job, where generating the Go sources is
+    # known to work.
+    runs-on: bladerunner-linux
+    timeout-minutes: 15
     steps:
-      # Reads master through the API, so there is no checkout.
-      - uses: siddarthkay/slopcop@d034a797f6224ef884006d8bf8d2801ac368ccd7 # v1.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: v1.1.0
+          persist-credentials: false
+
+      - uses: ./.github/actions/toolchain
+
+      # golangci-lint compiles the backend, which imports the generated
+      # syncthing-fork. Without it SlopCop says so and lints no Go.
+      - name: Generate the Go sources
+        run: make -C backend ensure-assets
+
+      - uses: siddarthkay/slopcop@deb897fe3f1d9e457bfbad2abb04317892746799 # v1.3.0
+        with:
+          version: v1.3.0
           mode: inventory
+          linters: eslint golangci-lint semgrep

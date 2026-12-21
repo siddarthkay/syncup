@@ -67,9 +67,9 @@ jobs:
       # style finding must not hold up a release.
       - name: SlopCop
         if: github.event_name == 'pull_request'
-        uses: siddarthkay/slopcop@2bed2de25d460704b15b375aeeb9e6b563fe0b9d # v1.2.0
+        uses: siddarthkay/slopcop@deb897fe3f1d9e457bfbad2abb04317892746799 # v1.3.0
         with:
-          version: v1.2.0
+          version: v1.3.0
           linters: eslint golangci-lint semgrep
           comment: true
 
