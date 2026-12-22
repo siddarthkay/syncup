@@ -117,9 +117,18 @@ class SAFProvider(private val ctx: Context) : gobridge.SAFBridge {
         // Also invalidate descendants — a directory's mutation can affect
         // any cached stat under it.
         val prefix = "$key/"
+        // And the entry's siblings. On shared storage one file answers to
+        // every spelling of its name that differs in case, normalisation
+        // form or invisible characters, and each spelling asked about is
+        // cached under its own key. None of them may outlive a change to
+        // the file, or it is seen under a name it has just been moved from.
+        val parent = relPath.substringBeforeLast('/', "")
+        val beside = if (parent.isEmpty()) "$treeURI\n" else "${statCacheKey(treeURI, parent)}/"
         val it = statDataCache.keys.iterator()
         while (it.hasNext()) {
-            if (it.next().startsWith(prefix)) it.remove()
+            val cached = it.next()
+            val sibling = cached.startsWith(beside) && cached.indexOf('/', beside.length) < 0
+            if (sibling || cached.startsWith(prefix)) it.remove()
         }
     }
 

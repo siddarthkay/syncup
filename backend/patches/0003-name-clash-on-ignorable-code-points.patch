@@ -1,0 +1,119 @@
+--- a/lib/fs/casefs.go
++++ b/lib/fs/casefs.go
+@@ -29,7 +29,7 @@
+ }
+ 
+ func (e *CaseConflictError) Error() string {
+-	return fmt.Sprintf(`remote "%v" uses different upper or lowercase characters than local "%v"; change the casing on either side to match the other`, e.Given, e.Real)
++	return fmt.Sprintf(`remote "%v" uses different upper or lowercase characters than local "%v"; change the casing on either side to match the other`, showIgnorables(e.Given), showIgnorables(e.Real))
+ }
+ 
+ func IsErrCaseConflict(err error) bool {
+@@ -431,10 +431,14 @@
+ 
+ 		// Try to find a direct or case match
+ 		if _, ok := node.children[comp]; !ok {
+-			comp, ok = node.lowerToReal[UnicodeLowercaseNormalized(comp)]
++			onDisk, ok := node.lowerToReal[UnicodeLowercaseNormalized(comp)]
++			if !ok {
++				onDisk, ok = node.ignorableMatch(comp)
++			}
+ 			if !ok {
+ 				return "", ErrNotExist
+ 			}
++			comp = onDisk
+ 		}
+ 
+ 		realName = filepath.Join(realName, comp)
+@@ -479,6 +483,27 @@
+ 	err         error
+ }
+ 
++// ignorableMatch finds the child that differs from comp only in code points
++// that a casefolded ext4 or f2fs directory leaves out when it compares names:
++// zero width space, direction marks, variation selectors and the like.
++// Android's shared storage is such a directory, so there "a.mp3" and
++// "\u200ba.mp3" are one file, and without this the caller is told that a name
++// the filesystem just resolved does not exist.
++func (n *caseNode) ignorableMatch(comp string) (string, bool) {
++	want := unicodeLowercaseNormalizedWithoutIgnorables(comp)
++	match, found := "", false
++	for child := range n.children {
++		if unicodeLowercaseNormalizedWithoutIgnorables(child) != want {
++			continue
++		}
++		// Keep the answer stable should several children qualify.
++		if !found || child < match {
++			match, found = child, true
++		}
++	}
++	return match, found
++}
++
+ func newCaseNode(name string, filesystem Filesystem) *caseNode {
+ 	node := new(caseNode)
+ 	dirNames, err := filesystem.DirNames(name)
+--- a/lib/fs/folding.go
++++ b/lib/fs/folding.go
+@@ -7,6 +7,7 @@
+ package fs
+ 
+ import (
++	"fmt"
+ 	"strings"
+ 	"unicode"
+ 	"unicode/utf8"
+@@ -27,6 +28,53 @@
+ 	return toLowerUnicode(s)
+ }
+ 
++// unicodeLowercaseNormalizedWithoutIgnorables is UnicodeLowercaseNormalized
++// with the default ignorable code points removed first, which is how the
++// kernel's casefolding (NFD, ignorables dropped, case folded) sees a name.
++func unicodeLowercaseNormalizedWithoutIgnorables(s string) string {
++	return UnicodeLowercaseNormalized(strings.Map(func(r rune) rune {
++		if isDefaultIgnorable(r) {
++			return -1
++		}
++		return r
++	}, s))
++}
++
++// isDefaultIgnorable reports whether r has the Unicode property
++// Default_Ignorable_Code_Point, as DerivedCoreProperties.txt derives it.
++func isDefaultIgnorable(r rune) bool {
++	if r < 0xAD {
++		return false
++	}
++	if unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r) || unicode.Is(unicode.Variation_Selector, r) {
++		return true
++	}
++	if !unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Prepended_Concatenation_Mark, r) {
++		return false
++	}
++	interlinearAnnotation := r >= 0xFFF9 && r <= 0xFFFB
++	egyptianHieroglyphFormat := r >= 0x13430 && r <= 0x1343F
++	return !interlinearAnnotation && !egyptianHieroglyphFormat
++}
++
++// showIgnorables spells the default ignorable code points in s out as
++// \uXXXX, so that two names differing only in those can be told apart when
++// printed.
++func showIgnorables(s string) string {
++	if !strings.ContainsFunc(s, isDefaultIgnorable) {
++		return s
++	}
++	var b strings.Builder
++	for _, r := range s {
++		if isDefaultIgnorable(r) {
++			fmt.Fprintf(&b, `\u%04x`, r)
++		} else {
++			b.WriteRune(r)
++		}
++	}
++	return b.String()
++}
++
+ func isASCII(s string) (bool, bool) {
+ 	isLower := true
+ 	for _, b := range []byte(s) {

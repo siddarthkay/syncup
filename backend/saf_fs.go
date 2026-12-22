@@ -15,6 +15,7 @@ import (
 
 	"github.com/syncthing/syncthing/lib/fs"
 	"github.com/syncthing/syncthing/lib/protocol"
+	"golang.org/x/text/unicode/norm"
 )
 
 const FilesystemTypeSAF fs.FilesystemType = "saf"
@@ -515,8 +516,15 @@ func (f *safFilesystem) Usage(_ string) (fs.Usage, error) {
 
 // --- SameFile ---
 
+// SameFile has no inode to go by, so it compares what a document shows.
+//
+// The names are compared in normalised form because of who asks: the scanner
+// stats a name and its NFC form to see whether normalising would overwrite
+// another file. Android's shared storage finds the one file under both
+// spellings, and telling them apart here made every such file fail to scan
+// with "UTF8 encoding conflict with another item".
 func (f *safFilesystem) SameFile(fi1, fi2 fs.FileInfo) bool {
-	return fi1.Name() == fi2.Name() &&
+	return norm.NFC.String(fi1.Name()) == norm.NFC.String(fi2.Name()) &&
 		fi1.Size() == fi2.Size() &&
 		fi1.ModTime().Equal(fi2.ModTime()) &&
 		fi1.IsDir() == fi2.IsDir()

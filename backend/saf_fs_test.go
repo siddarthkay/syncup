@@ -3,19 +3,24 @@ package gobridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/syncthing/syncthing/lib/config"
 	"github.com/syncthing/syncthing/lib/fs"
+	"github.com/syncthing/syncthing/lib/scanner"
 	"github.com/syncthing/syncthing/lib/versioner"
+	"golang.org/x/text/unicode/norm"
 )
 
 // mockSAFBridge is an in-memory implementation of SAFBridge for testing.
@@ -26,6 +31,11 @@ type mockSAFBridge struct {
 	noMove bool
 	// moves records every successful Rename as "old -> new".
 	moves []string
+	// casefold makes a path find a document whose name differs from it
+	// only in case, normalisation form or invisible characters, the way
+	// Android's shared storage does. Listings keep the stored spelling,
+	// and a stat answers with the spelling it was asked for.
+	casefold bool
 }
 
 type mockFile struct {
@@ -63,6 +73,41 @@ func (m *mockSAFBridge) resolveTree(treeURI string) (string, error) {
 	return "content://" + u.Host + "/tree/" + segs[1], nil
 }
 
+func invisible(r rune) bool {
+	return unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Variation_Selector, r)
+}
+
+// foldName approximates the kernel's casefolding: invisible characters
+// dropped, then lower case in NFC.
+func foldName(name string) string {
+	visible := strings.Map(func(r rune) rune {
+		if invisible(r) {
+			return -1
+		}
+		return r
+	}, name)
+	return norm.NFC.String(strings.ToLower(visible))
+}
+
+// stored returns the path a document is stored under, given a path that the
+// provider would find it by.
+func (m *mockSAFBridge) stored(treeURI, relPath string) (string, bool) {
+	if _, ok := m.files[m.key(treeURI, relPath)]; ok {
+		return relPath, true
+	}
+	if !m.casefold {
+		return "", false
+	}
+	want := foldName(relPath)
+	for k := range m.files {
+		tree, rel, _ := strings.Cut(k, "\n")
+		if tree == treeURI && foldName(rel) == want {
+			return rel, true
+		}
+	}
+	return "", false
+}
+
 func (m *mockSAFBridge) addFile(treeURI, relPath string, data []byte, modMs int64) {
 	m.files[m.key(treeURI, relPath)] = mockFile{
 		name:      filepath.Base(relPath),
@@ -90,9 +135,13 @@ func (m *mockSAFBridge) StatJSON(treeURI, relativePath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	f, ok := m.files[m.key(treeURI, relativePath)]
+	at, ok := m.stored(treeURI, relativePath)
 	if !ok {
 		return `{"exists":false}`, nil
+	}
+	f := m.files[m.key(treeURI, at)]
+	if relativePath != "" {
+		f.name = filepath.Base(relativePath)
 	}
 	b, _ := json.Marshal(map[string]interface{}{
 		"name":      f.name,
@@ -147,10 +196,11 @@ func (m *mockSAFBridge) OpenFd(treeURI, relativePath, mode string) (int, error) 
 	if err != nil {
 		return 0, err
 	}
-	f, ok := m.files[m.key(treeURI, relativePath)]
+	relativePath, ok := m.stored(treeURI, relativePath)
 	if !ok {
 		return 0, fmt.Errorf("not found: %s", relativePath)
 	}
+	f := m.files[m.key(treeURI, relativePath)]
 
 	// Back the document with a real file, so the fd behaves like one and
 	// whatever is written through it can be read back by content().
@@ -259,6 +309,9 @@ func (m *mockSAFBridge) Rename(treeURI, oldRelPath, newRelPath string) error {
 	if err != nil {
 		return err
 	}
+	if at, ok := m.stored(treeURI, oldRelPath); ok {
+		oldRelPath = at
+	}
 	oldKey := m.key(treeURI, oldRelPath)
 	f, ok := m.files[oldKey]
 	if !ok {
@@ -269,6 +322,9 @@ func (m *mockSAFBridge) Rename(treeURI, oldRelPath, newRelPath string) error {
 	}
 	if _, ok := m.files[m.key(treeURI, filepath.Dir(newRelPath))]; !ok && filepath.Dir(newRelPath) != "." {
 		return fmt.Errorf("new parent not found: %s", filepath.Dir(newRelPath))
+	}
+	if taken, ok := m.stored(treeURI, newRelPath); ok && taken != oldRelPath {
+		return fmt.Errorf("Already exists %s", taken)
 	}
 	f.name = filepath.Base(newRelPath)
 	m.files[m.key(treeURI, newRelPath)] = f
@@ -921,5 +977,105 @@ func TestSAFListingCacheSharedAcrossFilesystems(t *testing.T) {
 	}
 	if _, err := folder.Stat("docs/hello.txt"); !fs.IsNotExist(err) {
 		t.Errorf("Stat after a move through another filesystem: want ErrNotExist, got %v", err)
+	}
+}
+
+// A file whose name is not in the platform's normalisation form gets renamed
+// by the scanner. On Android's shared storage the normalised name finds the
+// very same file, which must not be taken for another file in the way.
+func TestSAFScanNormalizesNameOnCasefoldedStorage(t *testing.T) {
+	_, bridge := setupTestFS(t)
+	bridge.casefold = true
+
+	stored, normalized := "music/Blase\u0301.mp3", "music/Blas\u00e9.mp3"
+	if runtime.GOOS == "darwin" {
+		// The scanner normalises to NFD there.
+		stored, normalized = normalized, stored
+	}
+	bridge.addDir(testTreeURI, "music")
+	bridge.addFile(testTreeURI, stored, []byte("la la la"), 1700000002000)
+
+	folderFS := fs.NewFilesystem(FilesystemTypeSAF, testTreeURI, new(fs.OptionDetectCaseConflicts))
+	var scanned []string
+	for res := range scanner.Walk(context.Background(), scanner.Config{
+		Filesystem:    folderFS,
+		Subs:          []string{"music"},
+		AutoNormalize: true,
+		Hashers:       1,
+		// Negative turns progress events off; there is no event logger.
+		ProgressTickIntervalS: -1,
+	}) {
+		if res.Err != nil {
+			t.Errorf("scanning %q: %v", res.Path, res.Err)
+			continue
+		}
+		scanned = append(scanned, res.File.Name)
+	}
+
+	if !slices.Contains(scanned, normalized) {
+		t.Errorf("scanned %q, want it to include %q", scanned, normalized)
+	}
+	if _, ok := bridge.files[bridge.key(testTreeURI, normalized)]; !ok {
+		t.Error("file should be stored under its normalised name after the scan")
+	}
+	if _, ok := bridge.files[bridge.key(testTreeURI, stored)]; ok {
+		t.Error("file should no longer be stored under its original name")
+	}
+	if got := string(bridge.content(testTreeURI, normalized)); got != "la la la" {
+		t.Errorf("content after the rename = %q, want %q", got, "la la la")
+	}
+}
+
+func TestSAFSameFileTellsDifferentFilesApart(t *testing.T) {
+	sfs, bridge := setupTestFS(t)
+	bridge.addFile(testTreeURI, "docs/Blas\u00e9.mp3", []byte("one"), 1700000002000)
+	bridge.addFile(testTreeURI, "docs/Blase\u0301.mp3", []byte("another"), 1700000002000)
+
+	nfc, err := sfs.Lstat("docs/Blas\u00e9.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nfd, err := sfs.Lstat("docs/Blase\u0301.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sfs.SameFile(nfc, nfd) {
+		t.Error("two files of different size should not be the same file")
+	}
+	if !sfs.SameFile(nfc, nfc) {
+		t.Error("a file should be the same file as itself")
+	}
+}
+
+// Android's shared storage leaves invisible characters out when it compares
+// names, so "\u200bhello.txt" finds "hello.txt". That has to surface as a
+// clash with the existing file, with the invisible character spelled out,
+// rather than as a file that both exists and does not.
+func TestSAFNameDifferingInInvisibleCharactersIsAConflict(t *testing.T) {
+	_, bridge := setupTestFS(t)
+	bridge.casefold = true
+	folderFS := fs.NewFilesystem(FilesystemTypeSAF, testTreeURI, new(fs.OptionDetectCaseConflicts))
+
+	if _, err := folderFS.Lstat("docs/hello.txt"); err != nil {
+		t.Fatalf("Lstat of the stored name: %v", err)
+	}
+
+	for _, name := range []string{"docs/\u200bhello.txt", "do\u200ecs/hello.txt", "docs/hello\ufe0f.txt"} {
+		_, err := folderFS.Lstat(name)
+		var conflict *fs.CaseConflictError
+		if !errors.As(err, &conflict) {
+			t.Errorf("Lstat(%q): want a case conflict, got %v", name, err)
+			continue
+		}
+		if conflict.Real != "docs/hello.txt" {
+			t.Errorf("Lstat(%q): conflict with %q, want %q", name, conflict.Real, "docs/hello.txt")
+		}
+		if strings.ContainsFunc(err.Error(), invisible) {
+			t.Errorf("Lstat(%q): error leaves the invisible character invisible: %s", name, err)
+		}
+	}
+
+	if _, err := folderFS.Lstat("docs/\u200bmissing.txt"); !fs.IsNotExist(err) {
+		t.Errorf("Lstat of a name nothing answers to: want ErrNotExist, got %v", err)
 	}
 }

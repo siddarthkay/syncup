@@ -48,3 +48,11 @@ Bumping the syncthing pin in `go.mod` means re-checking every patch here.
   and `/rest/system/log.txt`. The app's log view and export call this through
   gomobile instead of HTTP, so they work when the daemon failed to start or
   the device drops loopback traffic (siddarthkay/syncup#73).
+- `0003-name-clash-on-ignorable-code-points.patch` — makes the case-conflict
+  check in `lib/fs` see names the way a casefolded ext4 or f2fs directory
+  compares them, with default ignorable code points (zero width space,
+  direction marks, variation selectors) left out. Android's shared storage is
+  such a directory. Without it a remote name that differs from a local one
+  only in such characters fails to sync forever with "file does not exist"
+  (siddarthkay/syncup#101); with it the two are reported as a clash, with the
+  invisible characters written as `\uXXXX`.
