@@ -13,6 +13,7 @@ object SyncthingPrefs {
     private const val KEY_EXTERNAL_CONTROL = "external_control_enabled"
     private const val KEY_START_ON_BOOT = "start_on_boot_enabled"
     private const val KEY_CONTINUOUS_BG_SYNC = "continuous_background_sync"
+    private const val KEY_LEGACY_STORAGE_ASKED = "legacy_storage_permission_asked"
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -84,6 +85,14 @@ object SyncthingPrefs {
         KEY_START_ON_BOOT,
         KEY_CONTINUOUS_BG_SYNC,
     )
+
+    // Device state, not a preference: left out of backupKeys on purpose.
+    fun getLegacyStorageAsked(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_LEGACY_STORAGE_ASKED, false)
+
+    fun setLegacyStorageAsked(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_LEGACY_STORAGE_ASKED, value).apply()
+    }
 
     fun exportAsJson(context: Context): String {
         val p = prefs(context)

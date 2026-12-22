@@ -579,13 +579,17 @@ class GoServerBridgeModule(reactContext: ReactApplicationContext) :
     }
 
     override fun hasAllFilesAccess(): Boolean {
-        // Pre-API-30 devices have always-broad external storage; treat as "granted".
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return true
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
+            return LegacyStorageAccess.isGranted(ctx)
+        }
         return android.os.Environment.isExternalStorageManager()
     }
 
     override fun requestAllFilesAccess(): Boolean {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return false
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
+            val activity = ctx.currentActivity ?: return false
+            return LegacyStorageAccess.request(activity)
+        }
         // Per-app screen first; some OEMs only ship the global one, so fall back.
         return try {
             val pkgUri = android.net.Uri.parse("package:" + ctx.packageName)

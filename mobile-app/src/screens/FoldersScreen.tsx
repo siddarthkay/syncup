@@ -114,7 +114,10 @@ export function FoldersScreen() {
           lastSyncMs = now;
           recordSync(f.id, now).catch(() => {});
         }
-        return { config: f, status, error: fetchError, errors, isVault, lastSyncMs };
+        // A folder that failed to start (no access to its path, marker
+        // missing) reports state "idle" with the reason in status.error.
+        const error = fetchError ?? (status?.error || null);
+        return { config: f, status, error, errors, isVault, lastSyncMs };
       }),
     );
     return { folders: folderViews, offers };

@@ -684,6 +684,7 @@ export function FolderDetailModal({
 
           <ScrollView contentContainerStyle={styles.body}>
             {error && <Text style={styles.error}>{error}</Text>}
+            {status?.error ? <Text style={styles.error}>{status.error}</Text> : null}
 
             {vaultDetected && !presetApplied && (
               <View style={styles.vaultBanner}>
