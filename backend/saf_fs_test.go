@@ -29,6 +29,9 @@ type mockSAFBridge struct {
 	// noMove makes Rename fail when the parent directory changes, like a
 	// document provider without move support.
 	noMove bool
+	// noRename makes every Rename fail, like a document provider that can
+	// neither rename nor move (Termux's).
+	noRename bool
 	// moves records every successful Rename as "old -> new".
 	moves []string
 	// casefold makes a path find a document whose name differs from it
@@ -259,6 +262,9 @@ func (m *mockSAFBridge) CreateFile(treeURI, parentRelPath, name, mimeType string
 	if parentRelPath != "" {
 		relPath = parentRelPath + "/" + name
 	}
+	if parent, ok := m.files[m.key(treeURI, parentRelPath)]; !ok || !parent.isDir {
+		return "", fmt.Errorf("parent directory not found: %s", parentRelPath)
+	}
 	m.files[m.key(treeURI, relPath)] = mockFile{
 		name:      name,
 		modTimeMs: time.Now().UnixMilli(),
@@ -316,6 +322,9 @@ func (m *mockSAFBridge) Rename(treeURI, oldRelPath, newRelPath string) error {
 	f, ok := m.files[oldKey]
 	if !ok {
 		return fmt.Errorf("not found: %s", oldRelPath)
+	}
+	if m.noRename {
+		return fmt.Errorf("renaming documents is not supported by this storage provider: %s", oldRelPath)
 	}
 	if m.noMove && filepath.Dir(oldRelPath) != filepath.Dir(newRelPath) {
 		return fmt.Errorf("move not supported: %s", oldRelPath)
@@ -525,6 +534,52 @@ func TestSAFRename(t *testing.T) {
 	}
 	if _, ok := bridge.files[bridge.key(testTreeURI, "README.md")]; !ok {
 		t.Error("new file should exist")
+	}
+}
+
+// Termux's document provider creates, writes and deletes but cannot rename,
+// and syncthing finishes every pulled file with a rename.
+func TestSAFRenameWithoutProviderSupport(t *testing.T) {
+	sfs, bridge := setupTestFS(t)
+	bridge.noRename = true
+	bridge.addFile(testTreeURI, "docs/.syncthing.new.txt.tmp", []byte("pulled content"), 1700000002000)
+
+	if err := sfs.Rename("docs/.syncthing.new.txt.tmp", "docs/new.txt"); err != nil {
+		t.Fatalf("Rename to a new name: %v", err)
+	}
+	if _, ok := bridge.files[bridge.key(testTreeURI, "docs/.syncthing.new.txt.tmp")]; ok {
+		t.Error("source should be gone after the rename")
+	}
+	if got := string(bridge.content(testTreeURI, "docs/new.txt")); got != "pulled content" {
+		t.Errorf("content under the new name = %q, want %q", got, "pulled content")
+	}
+
+	bridge.addFile(testTreeURI, "docs/.syncthing.hello.txt.tmp", []byte("v2"), 1700000003000)
+	if err := sfs.Rename("docs/.syncthing.hello.txt.tmp", "docs/hello.txt"); err != nil {
+		t.Fatalf("Rename over an existing file: %v", err)
+	}
+	if got := string(bridge.content(testTreeURI, "docs/hello.txt")); got != "v2" {
+		t.Errorf("replaced content = %q, want %q", got, "v2")
+	}
+
+	if err := sfs.Rename("readme.md", "moved/readme.md"); err == nil {
+		t.Error("Rename into a directory that does not exist should fail")
+	}
+	if got := string(bridge.content(testTreeURI, "readme.md")); got != "# README" {
+		t.Errorf("source after a failed rename = %q, want it untouched", got)
+	}
+
+	if err := sfs.Rename("docs", "papers"); err == nil {
+		t.Error("Rename of a directory should fail, not copy")
+	}
+	if _, err := sfs.Stat("docs/new.txt"); err != nil {
+		t.Errorf("directory content after a refused rename: %v", err)
+	}
+	if err := sfs.Rename("missing.txt", "other.txt"); !fs.IsNotExist(err) {
+		t.Errorf("Rename of a missing file: want ErrNotExist, got %v", err)
+	}
+	if len(bridge.moves) != 0 {
+		t.Errorf("expected copies only, got moves %v", bridge.moves)
 	}
 }
 

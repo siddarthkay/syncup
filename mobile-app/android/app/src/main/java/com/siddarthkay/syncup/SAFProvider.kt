@@ -132,6 +132,21 @@ class SAFProvider(private val ctx: Context) : gobridge.SAFBridge {
         }
     }
 
+    // Authorities whose provider turned down a rename or a move. Termux's
+    // does both. The Go side copies and deletes instead once told, and
+    // DocumentsContract logs a stack trace for every refused call, so a
+    // provider is only asked once.
+    private val cannotRename = ConcurrentHashMap.newKeySet<String>()
+    private val cannotMove = ConcurrentHashMap.newKeySet<String>()
+
+    // The Go side recognises "not supported" in these and falls back to
+    // copying.
+    private fun renameNotSupported(relPath: String) =
+        Exception("renaming documents is not supported by this storage provider: $relPath")
+
+    private fun moveNotSupported(relPath: String) =
+        Exception("moving documents is not supported by this storage provider: $relPath")
+
     // Watch tracking
     private val nextWatchId = AtomicLong(1)
     private val watches = ConcurrentHashMap<Long, WatchEntry>()
@@ -392,9 +407,16 @@ class SAFProvider(private val ctx: Context) : gobridge.SAFBridge {
 
         // rename if the filename changed
         val renamed = oldName != newName
+        val authority = treeUri.authority ?: ""
+        if (renamed && authority in cannotRename) throw renameNotSupported(oldRelPath)
+        if (moving && authority in cannotMove) throw moveNotSupported(oldRelPath)
         if (renamed) {
-            docUri = DocumentsContract.renameDocument(ctx.contentResolver, docUri, newName)
-                ?: throw Exception("renameDocument failed for $oldRelPath")
+            docUri = try {
+                DocumentsContract.renameDocument(ctx.contentResolver, docUri, newName)
+            } catch (e: UnsupportedOperationException) {
+                cannotRename.add(authority)
+                throw renameNotSupported(oldRelPath)
+            } ?: throw Exception("renameDocument failed for $oldRelPath")
         }
 
         // move if the parent directory changed
@@ -406,8 +428,12 @@ class SAFProvider(private val ctx: Context) : gobridge.SAFBridge {
                     ?: throw Exception("new parent not found: $newParent")
                 val oldParentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, oldParentDocId)
                 val newParentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, newParentDocId)
-                DocumentsContract.moveDocument(ctx.contentResolver, docUri, oldParentUri, newParentUri)
-                    ?: throw Exception("moveDocument failed for $oldRelPath")
+                try {
+                    DocumentsContract.moveDocument(ctx.contentResolver, docUri, oldParentUri, newParentUri)
+                } catch (e: UnsupportedOperationException) {
+                    cannotMove.add(authority)
+                    throw moveNotSupported(oldRelPath)
+                } ?: throw Exception("moveDocument failed for $oldRelPath")
             } catch (e: Exception) {
                 // The file already has its new name but never left its old
                 // directory. Put the name back: the caller will retry by

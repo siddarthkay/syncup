@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -354,7 +355,88 @@ func (f *safFilesystem) RemoveAll(name string) error {
 
 func (f *safFilesystem) Rename(oldname, newname string) error {
 	defer listingsChanged()
-	return wrapNotFound(f.bridge.Rename(f.treeURI, f.renameInTree(oldname), f.renameInTree(newname)))
+	oldInTree, newInTree := f.renameInTree(oldname), f.renameInTree(newname)
+	err := f.bridge.Rename(f.treeURI, oldInTree, newInTree)
+	if renameUnsupported(err) {
+		err = f.renameByCopy(oldInTree, newInTree)
+	}
+	return wrapNotFound(err)
+}
+
+// renameUnsupported reports whether the bridge turned a rename down because
+// the document provider cannot rename or move documents at all. Termux's
+// provider is one: it creates, writes and deletes, nothing else.
+func renameUnsupported(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "not supported")
+}
+
+// renameByCopy stands in for a rename the provider cannot do. syncthing
+// finishes every pulled file by renaming its temporary file into place and
+// has no fallback of its own for that, so without this nothing ever syncs
+// into such a provider.
+//
+// Unlike a rename this is not atomic: a process killed halfway leaves a
+// short file under the final name, which the next scan takes for a local
+// change. A provider of this kind offers nothing better. The source is only
+// deleted once the copy is complete.
+func (f *safFilesystem) renameByCopy(oldInTree, newInTree string) error {
+	raw, err := f.bridge.StatJSON(f.treeURI, oldInTree)
+	if err != nil {
+		return err
+	}
+	src, err := parseStat(raw)
+	if err != nil {
+		return err
+	}
+	if !src.Exists {
+		return fs.ErrNotExist
+	}
+	if src.IsDir {
+		return fmt.Errorf("renaming directory %q: not supported by this storage provider", oldInTree)
+	}
+
+	if f.existsInTree(newInTree) {
+		if err := f.bridge.Delete(f.treeURI, newInTree); err != nil {
+			return err
+		}
+	}
+	dir, base := splitDirBase(newInTree)
+	if _, err := f.bridge.CreateFile(f.treeURI, dir, base, "application/octet-stream"); err != nil {
+		return err
+	}
+	if err := f.copyInTree(oldInTree, newInTree); err != nil {
+		_ = f.bridge.Delete(f.treeURI, newInTree)
+		return err
+	}
+	return f.bridge.Delete(f.treeURI, oldInTree)
+}
+
+func (f *safFilesystem) copyInTree(fromInTree, toInTree string) (err error) {
+	in, err := f.bridge.OpenFd(f.treeURI, fromInTree, "r")
+	if err != nil {
+		return err
+	}
+	src := os.NewFile(uintptr(in), fromInTree)
+	defer src.Close()
+
+	out, err := f.bridge.OpenFd(f.treeURI, toInTree, "wt")
+	if err != nil {
+		return err
+	}
+	dst := os.NewFile(uintptr(out), toInTree)
+	defer func() {
+		if cerr := dst.Close(); err == nil {
+			err = cerr
+		}
+	}()
+
+	if _, err := io.Copy(dst, src); err != nil {
+		return err
+	}
+	// Best effort, as syncthing treats the fsync of a pulled file: a
+	// provider that hands out pipes cannot sync at all.
+	_ = dst.Sync()
+	return nil
 }
 
 // renameInTree resolves a Rename argument to a path relative to the tree
