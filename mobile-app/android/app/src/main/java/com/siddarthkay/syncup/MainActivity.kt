@@ -94,6 +94,7 @@ class MainActivity : ReactActivity() {
     }
 
     super.onCreate(null)
+    FocusRing(resources.displayMetrics.density).watch(window.decorView)
     requestNotificationPermissionIfNeeded()
     // Activity launch always grants the FGS background-start exemption, so
     // this is a safe place to bring the daemon up. Mirrors the equivalent

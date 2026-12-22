@@ -1,5 +1,9 @@
 import React from 'react';
-import { StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Platform, StyleSheet, Text, View, ViewStyle } from 'react-native';
+
+// Selectable text is a focus stop on Android. On a TV that puts every value
+// row between the remote and the next button, with nothing to do there.
+export const selectableText = !Platform.isTV;
 
 export const colors = {
   bg: '#0b0e14',
@@ -38,7 +42,7 @@ export function Row({ label, value, mono, valueColor, multiline }: RowProps) {
         <Text style={styles.rowLabel}>{label}</Text>
         <Text
           style={[styles.rowValueStacked, mono && styles.mono, valueColor ? { color: valueColor } : null]}
-          selectable
+          selectable={selectableText}
         >
           {value}
         </Text>
@@ -51,7 +55,7 @@ export function Row({ label, value, mono, valueColor, multiline }: RowProps) {
       <Text
         style={[styles.rowValue, mono && styles.mono, valueColor ? { color: valueColor } : null]}
         numberOfLines={2}
-        selectable
+        selectable={selectableText}
       >
         {value}
       </Text>

@@ -48,16 +48,23 @@ export function FormModal({
     >
       <View style={[styles.backdrop, { paddingBottom: keyboardHeight }]}>
         {/* sibling (not ancestor) so child scrollables aren't fighting a parent Pressable */}
-        <TouchableWithoutFeedback onPress={onCancel}>
+        {/* Not focusable: it comes first in the window, so a remote or keyboard
+            would start on it and select would close the sheet. Back closes it.
+            On Android "accessible" makes a view focusable too, so both go. */}
+        <TouchableWithoutFeedback onPress={onCancel} focusable={false} accessible={false}>
           <View style={StyleSheet.absoluteFill} />
         </TouchableWithoutFeedback>
         <View style={[styles.sheet, { maxHeight: maxSheetHeight }]}>
           <View style={styles.header}>
-            <Focusable onPress={onCancel}>
+            <Focusable onPress={onCancel} style={styles.headerBtn}>
               <Text style={styles.cancel}>Cancel</Text>
             </Focusable>
             <Text style={styles.title}>{title}</Text>
-            <Focusable onPress={onSubmit} disabled={submitDisabled || submitting}>
+            <Focusable
+              onPress={onSubmit}
+              disabled={submitDisabled || submitting}
+              style={styles.headerBtn}
+            >
               {submitting ? (
                 <ActivityIndicator color={colors.accent} />
               ) : (
@@ -100,6 +107,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
+  // Room for the focus ring around the label; the margins give it back.
+  headerBtn: { paddingHorizontal: 10, paddingVertical: 6, marginHorizontal: -10, marginVertical: -6 },
   title: { color: colors.text, fontSize: 16, fontWeight: '600' },
   cancel: { color: colors.textDim, fontSize: 15 },
   submit: { color: colors.accent, fontSize: 15, fontWeight: '600' },

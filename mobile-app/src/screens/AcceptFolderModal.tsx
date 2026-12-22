@@ -6,12 +6,9 @@ import { colors } from '../components/ui';
 import { useSyncthing, useSyncthingClient } from '../daemon/SyncthingContext';
 import type { DeviceConfig, FolderConfig, PendingFolderOffer } from '../api/types';
 import { isAbortError } from '../api/syncthing';
-import { FolderPicker } from './FolderPicker';
+import { FolderLocationField, FolderLocationPickers, useFolderLocation } from './FolderLocation';
 import { FolderTypePicker } from '../components/FolderTypePicker';
-import {
-  filesystemTypeForExternal,
-  pickExternalFolderWithICloudWarning,
-} from '../fs/externalFolder';
+import { filesystemTypeForExternal } from '../fs/externalFolder';
 import {
   applyPresetToFolder,
   presetDefaults,
@@ -30,10 +27,6 @@ export function AcceptFolderModal({ visible, offer, onClose, onAccepted }: Props
   const { info } = useSyncthing();
   const client = useSyncthingClient();
 
-  const [path, setPath] = useState('');
-  const [isExternal, setIsExternal] = useState(false);
-  const [externalDisplayName, setExternalDisplayName] = useState('');
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [allDevices, setAllDevices] = useState<DeviceConfig[]>([]);
   const [extraPeers, setExtraPeers] = useState<Set<string>>(new Set());
   const [folderType, setFolderType] = useState<FolderConfig['type']>('sendreceive');
@@ -41,11 +34,12 @@ export function AcceptFolderModal({ visible, offer, onClose, onAccepted }: Props
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const location = useFolderLocation(visible, info?.foldersRoot ?? '', setError);
+  const { path, isExternal, clear: clearLocation } = location;
+
   useEffect(() => {
     if (!visible) return;
-    setPath('');
-    setIsExternal(false);
-    setExternalDisplayName('');
+    clearLocation();
     setExtraPeers(new Set());
     // encrypted slot from the peer => receiveencrypted, else two-way
     setFolderType(offer?.receiveEncrypted ? 'receiveencrypted' : 'sendreceive');
@@ -53,32 +47,7 @@ export function AcceptFolderModal({ visible, offer, onClose, onAccepted }: Props
     setError(null);
     setSubmitting(false);
     client.devices().then(setAllDevices).catch(e => setError(String(e)));
-  }, [visible, offer, client]);
-
-  const pickerRoot = info?.foldersRoot ?? '';
-
-  const pickExternal = () => {
-    try {
-      pickExternalFolderWithICloudWarning(folder => {
-        if (!folder) return;
-        setPath(folder.path);
-        setIsExternal(true);
-        setExternalDisplayName(folder.displayName || 'Device folder');
-      });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  const displayPath = useMemo(() => {
-    if (!path) return '';
-    if (isExternal) return externalDisplayName || 'Device folder';
-    if (pickerRoot && path.startsWith(pickerRoot)) {
-      const rel = path.slice(pickerRoot.length) || '/';
-      return `folders${rel}`;
-    }
-    return path;
-  }, [path, pickerRoot, isExternal, externalDisplayName]);
+  }, [visible, offer, client, clearLocation]);
 
   const otherPeers = useMemo(
     () =>
@@ -184,7 +153,7 @@ export function AcceptFolderModal({ visible, offer, onClose, onAccepted }: Props
   return (
     <>
       <FormModal
-        visible={visible && !pickerOpen}
+        visible={visible && !location.picking}
         title="Accept folder"
         onCancel={cancel}
         onSubmit={submit}
@@ -199,42 +168,11 @@ export function AcceptFolderModal({ visible, offer, onClose, onAccepted }: Props
         </View>
 
         <Text style={styles.sectionLabel}>Where to store it</Text>
-        <Focusable
-          style={[styles.pickerBtn, !path && styles.pickerBtnEmpty]}
-          onPress={pickExternal}
-        >
-          <Text style={[styles.pickerBtnText, !path && styles.pickerBtnTextEmpty]} numberOfLines={2}>
-            {displayPath || 'Pick a folder on this device…'}
-          </Text>
-          <Text style={styles.pickerArrow}>›</Text>
-        </Focusable>
-        <Text style={styles.hint}>
-          {isExternal
-            ? 'Files from the peer will sync directly with this device folder.'
-            : path
-              ? 'Files from the peer will be stored in this app-managed directory.'
-              : 'Pick any folder on your device, or tap below to use app storage.'}
-        </Text>
-        {isExternal ? (
-          <Focusable
-            style={styles.safBtn}
-            onPress={() => {
-              setIsExternal(false);
-              setPath('');
-              setExternalDisplayName('');
-            }}
-          >
-            <Text style={styles.safBtnText}>Use app storage instead</Text>
-          </Focusable>
-        ) : (
-          <Focusable
-            style={styles.safBtn}
-            onPress={() => setPickerOpen(true)}
-            disabled={!pickerRoot}
-          >
-            <Text style={styles.safBtnText}>Use app storage instead</Text>
-          </Focusable>
-        )}
+        <FolderLocationField
+          location={location}
+          externalHint="Files from the peer will sync directly with this device folder."
+          sandboxHint="Files from the peer will be stored in this app-managed directory."
+        />
 
         <Text style={[styles.sectionLabel, { marginTop: 20 }]}>Folder kind</Text>
         <View style={styles.presetRow}>
@@ -282,16 +220,7 @@ export function AcceptFolderModal({ visible, offer, onClose, onAccepted }: Props
         {error && <Text style={styles.error}>{error}</Text>}
       </FormModal>
 
-      <FolderPicker
-        visible={pickerOpen}
-        rootPath={pickerRoot}
-        initialPath={path || pickerRoot}
-        onCancel={() => setPickerOpen(false)}
-        onPick={chosen => {
-          setPath(chosen);
-          setPickerOpen(false);
-        }}
-      />
+      <FolderLocationPickers location={location} />
     </>
   );
 }
@@ -359,23 +288,6 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     marginBottom: 8,
   },
-  pickerBtn: {
-    backgroundColor: colors.card,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  pickerBtnEmpty: { borderStyle: 'dashed' },
-  pickerBtnText: { color: colors.text, fontSize: 14, flex: 1, fontFamily: 'Menlo' },
-  pickerBtnTextEmpty: { color: colors.textDim, fontStyle: 'italic', fontFamily: undefined },
-  pickerArrow: { color: colors.textDim, fontSize: 20 },
-  hint: { color: colors.textDim, fontSize: 11, marginTop: 6 },
   peer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -401,16 +313,6 @@ const styles = StyleSheet.create({
   },
   checkboxOn: { borderColor: colors.accent, backgroundColor: colors.accent },
   checkmark: { color: '#fff', fontSize: 14, fontWeight: '700' },
-  safBtn: {
-    marginTop: 4,
-    marginBottom: 12,
-    paddingVertical: 8,
-  },
-  safBtnText: {
-    color: colors.accent,
-    fontSize: 13,
-    fontWeight: '500',
-  },
   error: { color: colors.error, fontSize: 13, marginTop: 12 },
   presetRow: { flexDirection: 'row', gap: 10 },
   presetChip: {

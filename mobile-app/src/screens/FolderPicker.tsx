@@ -104,7 +104,7 @@ export function FolderPicker({ visible, rootPath, initialPath, onCancel, onPick 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onCancel} statusBarTranslucent>
       <View style={[styles.backdrop, { paddingBottom: keyboardHeight }]}>
-        <TouchableWithoutFeedback onPress={onCancel}>
+        <TouchableWithoutFeedback onPress={onCancel} focusable={false} accessible={false}>
           <View style={StyleSheet.absoluteFill} />
         </TouchableWithoutFeedback>
         <View style={styles.sheet}>

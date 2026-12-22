@@ -15,7 +15,7 @@ import {
 import { Focusable } from '../components/Focusable';
 import { useSyncthingClient } from '../daemon/SyncthingContext';
 import type { Completion, ConnectionInfo, DeviceConfig, FolderConfig } from '../api/types';
-import { colors, formatBytes } from '../components/ui';
+import { colors, formatBytes, selectableText } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import { DeviceAdvancedEditor } from './DeviceAdvancedEditor';
@@ -297,7 +297,7 @@ export function DeviceDetailModal({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={smartClose} statusBarTranslucent>
       <View style={[styles.backdrop, { paddingBottom: keyboardHeight }]}>
-        <TouchableWithoutFeedback onPress={smartClose}>
+        <TouchableWithoutFeedback onPress={smartClose} focusable={false} accessible={false}>
           <View style={StyleSheet.absoluteFill} />
         </TouchableWithoutFeedback>
         <View style={[styles.sheet, { height: sheetHeight }]}>
@@ -467,14 +467,14 @@ function Row({ label, value, mono, multiline }: { label: string; value: string; 
     return (
       <View style={styles.rowStacked}>
         <Text style={styles.rowLabel}>{label}</Text>
-        <Text style={[styles.rowValueStacked, mono && styles.mono]} selectable>{value}</Text>
+        <Text style={[styles.rowValueStacked, mono && styles.mono]} selectable={selectableText}>{value}</Text>
       </View>
     );
   }
   return (
     <View style={styles.row}>
       <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={[styles.rowValue, mono && styles.mono]} selectable numberOfLines={1}>{value}</Text>
+      <Text style={[styles.rowValue, mono && styles.mono]} selectable={selectableText} numberOfLines={1}>{value}</Text>
     </View>
   );
 }

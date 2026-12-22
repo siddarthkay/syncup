@@ -1,20 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { Focusable } from '../components/Focusable';
-import GoBridge from '../GoServerBridgeJSI';
 import { FormModal } from '../components/FormModal';
 import { Field } from '../components/Field';
 import { colors } from '../components/ui';
 import { useSyncthing, useSyncthingClient } from '../daemon/SyncthingContext';
 import type { DeviceConfig, FolderConfig } from '../api/types';
 import { isAbortError } from '../api/syncthing';
-import { FolderPicker } from './FolderPicker';
-import { AndroidLocalBrowser } from './AndroidLocalBrowser';
+import { FolderLocationField, FolderLocationPickers, useFolderLocation } from './FolderLocation';
 import { FolderTypePicker } from '../components/FolderTypePicker';
-import {
-  filesystemTypeForExternal,
-  pickExternalFolderWithICloudWarning,
-} from '../fs/externalFolder';
+import { filesystemTypeForExternal } from '../fs/externalFolder';
 import {
   applyPresetToFolder,
   presetDefaults,
@@ -48,24 +43,6 @@ export function AddFolderModal({ visible, onClose, onAdded }: Props) {
   const { info } = useSyncthing();
   const client = useSyncthingClient();
 
-  const [path, setPath] = useState('');
-  const [isExternal, setIsExternal] = useState(false);
-  const [externalDisplayName, setExternalDisplayName] = useState('');
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [localBrowserOpen, setLocalBrowserOpen] = useState(false);
-  // Re-evaluated on mount and on AppState 'active' since the user grants
-  // MANAGE_EXTERNAL_STORAGE outside the app and returns via resume. When
-  // granted, the primary picker is the full-screen native browser (POSIX);
-  // the SAF picker stays available as the alternate route for cloud / SD-card.
-  const [hasAllFilesAccess, setHasAllFilesAccess] = useState(() => {
-    if (Platform.OS !== 'android') return true;
-    try {
-      return GoBridge.hasAllFilesAccess();
-    } catch {
-      return false;
-    }
-  });
-
   const [label, setLabel] = useState('');
   const [labelDirty, setLabelDirty] = useState(false);
   const [id, setId] = useState('');
@@ -80,104 +57,35 @@ export function AddFolderModal({ visible, onClose, onAdded }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const pickerRoot = info?.foldersRoot ?? '';
+  const location = useFolderLocation(visible, pickerRoot, setError);
+  const { path, isExternal, chooseAppStorage: setPath } = location;
+
   useEffect(() => {
     if (!visible) return;
     client.devices().then(setDevices).catch(e => setError(String(e)));
   }, [visible, client]);
 
-  // Re-check All Files Access whenever the app comes back to the foreground —
-  // that's the moment the user has just toggled the system setting.
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    const refresh = () => {
-      try {
-        setHasAllFilesAccess(GoBridge.hasAllFilesAccess());
-      } catch {
-        // leave previous value
-      }
-    };
-    if (visible) refresh();
-    const sub = AppState.addEventListener('change', state => {
-      if (state === 'active') refresh();
-    });
-    return () => sub.remove();
-  }, [visible]);
-
   // auto-fill label/id from path unless the user's already typed in them
   useEffect(() => {
     if (!path) return;
-    const name = isExternal ? (externalDisplayName || 'folder') : basename(path);
+    const name = isExternal ? (location.displayName || 'folder') : basename(path);
     if (!labelDirty) setLabel(name);
     if (!idDirty) setId(slugify(name));
-  }, [path, labelDirty, idDirty, isExternal, externalDisplayName]);
+  }, [path, labelDirty, idDirty, isExternal, location.displayName]);
 
   const peerDevices = useMemo(
     () => devices.filter(d => d.deviceID !== info?.deviceId),
     [devices, info?.deviceId],
   );
 
-  const pickerRoot = info?.foldersRoot ?? '';
-
-  const displayPath = useMemo(() => {
-    if (!path) return '';
-    if (isExternal) return externalDisplayName || 'Device folder';
-    if (pickerRoot && path.startsWith(pickerRoot)) {
-      const rel = path.slice(pickerRoot.length) || '';
-      return rel ? `folders${rel}` : 'folders/';
-    }
-    return path;
-  }, [path, pickerRoot, isExternal, externalDisplayName]);
-
   const effectiveId = id || slugify(basename(path));
   const effectiveLabel = label || basename(path);
   const idValid = FOLDER_ID_RE.test(effectiveId);
   const canSubmit = path.length > 0 && idValid;
 
-  const pickExternal = () => {
-    try {
-      pickExternalFolderWithICloudWarning(folder => {
-        if (!folder) return;
-        setPath(folder.path);
-        setIsExternal(true);
-        setExternalDisplayName(folder.displayName || 'Device folder');
-      });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  // Primary picker: full-screen native browser when MANAGE granted (covers
-  // Download root and any other path Android's SAF picker refuses), SAF
-  // otherwise. The SAF route is still exposed below as an alternate so cloud
-  // and SD-card folders remain reachable.
-  const pickPrimary = () => {
-    if (Platform.OS === 'android' && hasAllFilesAccess) {
-      setLocalBrowserOpen(true);
-      return;
-    }
-    pickExternal();
-  };
-
-  const onLocalBrowserPick = (chosen: string) => {
-    setLocalBrowserOpen(false);
-    setPath(chosen);
-    setIsExternal(true);
-    const name = chosen.split('/').filter(Boolean).pop() || 'Device folder';
-    setExternalDisplayName(name);
-  };
-
-  const requestAllFilesAccess = () => {
-    try {
-      GoBridge.requestAllFilesAccess();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
-
   const reset = () => {
-    setPath('');
-    setIsExternal(false);
-    setExternalDisplayName('');
+    location.clear();
     setLabel('');
     setLabelDirty(false);
     setId('');
@@ -295,7 +203,7 @@ export function AddFolderModal({ visible, onClose, onAdded }: Props) {
   return (
     <>
       <FormModal
-        visible={visible && !pickerOpen && !localBrowserOpen}
+        visible={visible && !location.picking}
         title="Add folder"
         onCancel={cancel}
         onSubmit={submit}
@@ -304,59 +212,11 @@ export function AddFolderModal({ visible, onClose, onAdded }: Props) {
         submitDisabled={!canSubmit}
       >
         <Text style={styles.sectionLabel}>Location</Text>
-        <Focusable
-          style={[styles.pickerBtn, !path && styles.pickerBtnEmpty]}
-          onPress={pickPrimary}
-        >
-          <Text style={[styles.pickerBtnText, !path && styles.pickerBtnTextEmpty]} numberOfLines={2}>
-            {displayPath || 'Pick a folder on this device…'}
-          </Text>
-          <Text style={styles.pickerArrow}>›</Text>
-        </Focusable>
-        <Text style={styles.hint}>
-          {isExternal
-            ? 'Syncing directly with this device folder.'
-            : path
-              ? 'This folder lives inside the app sandbox and appears in the Files app.'
-              : 'Pick any folder on your device, or tap below to use app storage.'}
-        </Text>
-        {Platform.OS === 'android' && !hasAllFilesAccess && !path && (
-          <View style={styles.permBanner}>
-            <Text style={styles.permBannerTitle}>Unlock Downloads, Pictures, and more</Text>
-            <Text style={styles.permBannerText}>
-              Android's system folder picker hides Downloads and other shared folders. Grant All
-              Files Access to browse them directly.
-            </Text>
-            <Focusable style={styles.permBannerBtn} onPress={requestAllFilesAccess}>
-              <Text style={styles.permBannerBtnText}>Grant All Files Access</Text>
-            </Focusable>
-          </View>
-        )}
-        {Platform.OS === 'android' && hasAllFilesAccess && !isExternal && (
-          <Focusable style={styles.safBtn} onPress={pickExternal}>
-            <Text style={styles.safBtnText}>Pick a cloud or SD-card folder (SAF)</Text>
-          </Focusable>
-        )}
-        {isExternal ? (
-          <Focusable
-            style={styles.safBtn}
-            onPress={() => {
-              setIsExternal(false);
-              setPath('');
-              setExternalDisplayName('');
-            }}
-          >
-            <Text style={styles.safBtnText}>Use app storage instead</Text>
-          </Focusable>
-        ) : (
-          <Focusable
-            style={styles.safBtn}
-            onPress={() => setPickerOpen(true)}
-            disabled={!pickerRoot}
-          >
-            <Text style={styles.safBtnText}>Use app storage instead</Text>
-          </Focusable>
-        )}
+        <FolderLocationField
+          location={location}
+          externalHint="Syncing directly with this device folder."
+          sandboxHint="This folder lives inside the app sandbox and appears in the Files app."
+        />
 
         {path && (
           <View style={styles.summary}>
@@ -477,24 +337,7 @@ export function AddFolderModal({ visible, onClose, onAdded }: Props) {
         {error && <Text style={styles.error}>{error}</Text>}
       </FormModal>
 
-      <FolderPicker
-        visible={pickerOpen}
-        rootPath={pickerRoot}
-        initialPath={path || pickerRoot}
-        onCancel={() => setPickerOpen(false)}
-        onPick={chosen => {
-          setPath(chosen);
-          setPickerOpen(false);
-        }}
-      />
-
-      {Platform.OS === 'android' && (
-        <AndroidLocalBrowser
-          visible={localBrowserOpen}
-          onCancel={() => setLocalBrowserOpen(false)}
-          onPick={onLocalBrowserPick}
-        />
-      )}
+      <FolderLocationPickers location={location} />
     </>
   );
 }
@@ -543,23 +386,6 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     marginBottom: 8,
   },
-  pickerBtn: {
-    backgroundColor: colors.card,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  pickerBtnEmpty: { borderStyle: 'dashed' },
-  pickerBtnText: { color: colors.text, fontSize: 14, flex: 1, fontFamily: 'Menlo' },
-  pickerBtnTextEmpty: { color: colors.textDim, fontStyle: 'italic', fontFamily: undefined },
-  pickerArrow: { color: colors.textDim, fontSize: 20 },
-  hint: { color: colors.textDim, fontSize: 11, marginTop: 6, marginBottom: 16 },
   summary: {
     backgroundColor: colors.card,
     borderRadius: 10,
@@ -604,49 +430,6 @@ const styles = StyleSheet.create({
   advancedToggle: { marginTop: 18, paddingVertical: 8 },
   advancedToggleText: { color: colors.textDim, fontSize: 13, fontWeight: '500' },
   advanced: { marginTop: 8 },
-  safBtn: {
-    marginTop: 4,
-    marginBottom: 12,
-    paddingVertical: 8,
-  },
-  safBtnText: {
-    color: colors.accent,
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  permBanner: {
-    backgroundColor: colors.card,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 12,
-    marginTop: 4,
-    marginBottom: 12,
-    gap: 8,
-  },
-  permBannerTitle: {
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  permBannerText: {
-    color: colors.textDim,
-    fontSize: 12,
-    lineHeight: 17,
-  },
-  permBannerBtn: {
-    alignSelf: 'flex-start',
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: colors.accent,
-  },
-  permBannerBtnText: {
-    color: colors.accent,
-    fontSize: 12,
-    fontWeight: '600',
-  },
   error: { color: colors.error, fontSize: 13, marginTop: 8 },
   presetRow: { flexDirection: 'row', gap: 10 },
   presetChip: {

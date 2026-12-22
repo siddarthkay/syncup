@@ -175,7 +175,7 @@ export function LogsModal({ visible, onClose }: Props) {
     >
       <SafeAreaView style={[styles.backdrop, { paddingBottom: keyboardHeight }]} edges={['top', 'bottom']}>
         {/* sibling, not ancestor, or FlashList's scroll gesture fights the Pressable */}
-        <TouchableWithoutFeedback onPress={onClose}>
+        <TouchableWithoutFeedback onPress={onClose} focusable={false} accessible={false}>
           <View style={StyleSheet.absoluteFill} />
         </TouchableWithoutFeedback>
         <View style={[styles.sheet, { height: sheetHeight }]}>

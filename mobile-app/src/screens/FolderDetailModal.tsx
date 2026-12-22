@@ -20,7 +20,7 @@ import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import { useSyncthing, useSyncthingClient } from '../daemon/SyncthingContext';
 import type { DbStatus, DeviceConfig, FolderConfig, FolderError } from '../api/types';
 import { isAbortError } from '../api/syncthing';
-import { colors, formatBytes, Progress } from '../components/ui';
+import { colors, formatBytes, Progress, selectableText } from '../components/ui';
 import { removeDir } from '../fs/bridgeFs';
 import GoBridge from '../GoServerBridgeJSI';
 import {
@@ -618,7 +618,7 @@ export function FolderDetailModal({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={smartClose} statusBarTranslucent>
       <View style={[styles.backdrop, { paddingBottom: keyboardHeight }]}>
-        <TouchableWithoutFeedback onPress={smartClose}>
+        <TouchableWithoutFeedback onPress={smartClose} focusable={false} accessible={false}>
           <View style={StyleSheet.absoluteFill} />
         </TouchableWithoutFeedback>
         <View style={[styles.sheet, { height: sheetHeight }]}>
@@ -1099,14 +1099,14 @@ function Row({ label, value, mono, multiline }: { label: string; value: string; 
     return (
       <View style={styles.rowStacked}>
         <Text style={styles.rowLabel}>{label}</Text>
-        <Text style={[styles.rowValueStacked, mono && styles.mono]} selectable>{value}</Text>
+        <Text style={[styles.rowValueStacked, mono && styles.mono]} selectable={selectableText}>{value}</Text>
       </View>
     );
   }
   return (
     <View style={styles.row}>
       <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={[styles.rowValue, mono && styles.mono]} selectable numberOfLines={1}>{value}</Text>
+      <Text style={[styles.rowValue, mono && styles.mono]} selectable={selectableText} numberOfLines={1}>{value}</Text>
     </View>
   );
 }

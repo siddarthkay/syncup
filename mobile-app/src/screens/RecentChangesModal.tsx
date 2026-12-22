@@ -72,7 +72,7 @@ export function RecentChangesModal({ visible, onClose }: Props) {
       statusBarTranslucent
     >
       <SafeAreaView style={[styles.backdrop, { paddingBottom: keyboardHeight }]} edges={['top', 'bottom']}>
-        <TouchableWithoutFeedback onPress={onClose}>
+        <TouchableWithoutFeedback onPress={onClose} focusable={false} accessible={false}>
           <View style={StyleSheet.absoluteFill} />
         </TouchableWithoutFeedback>
         <View style={[styles.sheet, { height: sheetHeight }]}>
