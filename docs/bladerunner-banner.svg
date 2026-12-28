@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 160" width="720" height="160">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d0d0d"/>
+      <stop offset="100%" stop-color="#161311"/>
+    </linearGradient>
+    <radialGradient id="rim" gradientUnits="userSpaceOnUse" cx="590" cy="80" r="230">
+      <stop offset="0%" stop-color="#dc2626" stop-opacity="0.55"/>
+      <stop offset="55%" stop-color="#dc2626" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#dc2626" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="blade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7a7a7a" stop-opacity="0"/>
+      <stop offset="20%" stop-color="#cfcfcf" stop-opacity="0.95"/>
+      <stop offset="55%" stop-color="#ffffff"/>
+      <stop offset="80%" stop-color="#cfcfcf" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#7a7a7a" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#ffffff" stroke-opacity="0.04"/>
+    </pattern>
+  </defs>
+
+  <rect width="720" height="160" fill="url(#bg)"/>
+  <rect width="720" height="160" fill="url(#grid)"/>
+  <rect width="720" height="160" fill="url(#rim)"/>
+
+  <g transform="translate(596 80) rotate(-32)">
+    <rect x="-190" y="-3" width="380" height="6" rx="1" fill="url(#blade)"/>
+  </g>
+
+  <circle cx="31" cy="34" r="3" fill="#dc2626"/>
+  <text x="43" y="38" font-family="'Geist Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="11" letter-spacing="1.8" fill="#9aa0a6">SYNCUP IS BUILT AND TESTED ON</text>
+
+  <rect x="28.5" y="54.5" width="43" height="43" fill="#0a0a0a" stroke="#ffffff" stroke-opacity="0.12"/>
+  <text x="50" y="87" text-anchor="middle" font-family="'Noto Serif JP', 'Hiragino Mincho ProN', serif" font-size="30" font-weight="600" fill="#dc2626">刃</text>
+  <text x="84" y="89" font-family="'Geist', 'Inter', system-ui, -apple-system, 'Helvetica Neue', sans-serif" font-size="38" font-weight="600" letter-spacing="-1.2" fill="#f5f5f0">BladeRunner</text>
+
+  <text x="28" y="130" font-family="'Geist', 'Inter', system-ui, -apple-system, 'Helvetica Neue', sans-serif" font-size="15" fill="#b8b8b3">Drop-in macOS and Linux runners for GitHub Actions.</text>
+
+  <text x="692" y="138" text-anchor="end" font-family="'Geist Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="600" fill="#f5f5f0">bladerunner.sh</text>
+
+  <rect y="158" width="720" height="2" fill="#dc2626" opacity="0.6"/>
+</svg>

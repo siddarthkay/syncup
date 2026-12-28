@@ -18,6 +18,10 @@
   <a href="https://apps.apple.com/us/app/syncup-client/id6762605078"><img src="https://img.shields.io/badge/App%20Store-Download-000?logo=apple&logoColor=white" alt="Download on the App Store"></a>
 </p>
 
+<p align="center">
+  <a href="https://bladerunner.sh"><img src="docs/bladerunner-banner.jpg" alt="SyncUp is built and tested on BladeRunner, drop-in macOS and Linux runners for GitHub Actions" width="720"/></a>
+</p>
+
 ---
 
 Syncthing's official Android client was archived in December 2024.
