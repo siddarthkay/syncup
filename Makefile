@@ -5,7 +5,7 @@
 #   make sim-ios              # runs inside nix (default)
 #   make sim-ios SYSTEM=1     # uses system-installed tools
 
-_ALL_TARGETS := setup ios android release-android bundle-android pr-android ios-certs ios-certs-init ios-pr ios-release appdrop-upload patch-node-modules sim-ios sim-android dev-ios dev-android test test-go test-android test-ios test-js clean clean-all help
+_ALL_TARGETS := setup ios android release-android bundle-android pr-android ios-certs ios-certs-init ios-pr ios-release appdrop-upload patch-node-modules sim-ios sim-android dev-ios dev-android test test-go test-android test-ios test-js app-store-reviews clean clean-all help
 
 # Auto-load fastlane secrets from .env.fastlane (gitignored) so local dev doesn't
 # need to `export` each time. CI provides these via GitHub secrets; .env.fastlane
@@ -279,6 +279,11 @@ test-ios:
 test-js:
 	@echo "==> Running JS tests"
 	@cd mobile-app && yarn test
+	@node --test scripts/app-store-reviews.test.mjs
+
+# Dry run of app-store-reviews.yml, with the key from .env.fastlane.
+app-store-reviews:
+	@DRY_RUN=1 node scripts/app-store-reviews.mjs
 
 clean:
 	@$(MAKE) -C backend clean
@@ -304,6 +309,7 @@ help:
 	@echo "  make dev-ios      - Build Go backend + start Expo dev client (iOS, hot reload)"
 	@echo "  make dev-android  - Build Go backend + start Expo dev client (Android, hot reload)"
 	@echo "  make test         - Run Go tests and vet"
+	@echo "  make app-store-reviews - List App Store reviews that have no reply yet"
 	@echo "  make clean        - Clean all build artifacts"
 	@echo "  make clean-all    - Clean everything including caches"
 	@echo ""

@@ -1,0 +1,51 @@
+name: app store reviews
+
+# Opens an issue for each App Store review that has none, assigned to the
+# repository owner so that GitHub emails them. The issues are the only state:
+# each body starts with a marker naming its review.
+#
+#   gh workflow run app-store-reviews.yml -f dry_run=true
+
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: List what would be opened, open nothing
+        type: boolean
+        default: false
+
+concurrency:
+  # Two runs at once could each open an issue for the same review.
+  group: app-store-reviews
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  poll:
+    name: open issues for new reviews
+    runs-on: bladerunner-linux
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No toolchain action: the script runs on the image's own Node.
+      - name: Open an issue for each new review
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8_BASE64 }}
+          GITHUB_TOKEN: ${{ github.token }}
+          REVIEW_ASSIGNEE: ${{ github.repository_owner }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node scripts/app-store-reviews.mjs
