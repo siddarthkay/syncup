@@ -1,28 +1,21 @@
-<p align="center">
-  <img src="mobile-app/assets/icon.png" alt="syncup" width="220"/>
-</p>
-
-<h1 align="center">SyncUp</h1>
+<h1 align="center">
+  <img src="docs/logo.svg" alt="" width="64" align="absmiddle"/>&nbsp;SyncUp
+</h1>
 
 <p align="center">
   An open-source Syncthing client for iPhone and Android, powered by the Syncthing daemon via gomobile.
 </p>
 
 <p align="center">
-  <a href="https://github.com/siddarthkay/syncthing-app/actions/workflows/ci.yml"><img src="https://github.com/siddarthkay/syncthing-app/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://apps.apple.com/us/app/syncup-client/id6762605078"><img src="https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg" alt="Download on the App Store" height="44" align="middle"/></a>
+  <a href="https://f-droid.org/en/packages/com.siddarthkay.syncup/"><img src="https://f-droid.org/badge/get-it-on.png" alt="Get it on F-Droid" height="64" align="middle"/></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/siddarthkay/syncup/actions/workflows/ci.yml"><img src="https://github.com/siddarthkay/syncup/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/siddarthkay/syncup/releases/latest"><img src="https://img.shields.io/github/v/release/siddarthkay/syncup?label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MPL--2.0-blue.svg" alt="License: MPL-2.0"></a>
 </p>
-
-<p align="center">
-  <a href="https://f-droid.org/en/packages/com.siddarthkay.syncup/"><img src="https://img.shields.io/badge/F--Droid-Get%20it%20on-1976D2?logo=f-droid&logoColor=white" alt="Get it on F-Droid"></a>
-  <a href="https://apps.apple.com/us/app/syncup-client/id6762605078"><img src="https://img.shields.io/badge/App%20Store-Download-000?logo=apple&logoColor=white" alt="Download on the App Store"></a>
-</p>
-
-<p align="center">
-  <a href="https://bladerunner.sh"><img src="docs/bladerunner-banner.jpg" alt="SyncUp is built and tested on BladeRunner, drop-in macOS and Linux runners for GitHub Actions" width="720"/></a>
-</p>
-
----
 
 Syncthing's official Android client was archived in December 2024.
 No single client ran on both phones from one codebase, so I built
@@ -30,6 +23,10 @@ this. The daemon runs in-process via
 [`gomobile`](https://pkg.go.dev/golang.org/x/mobile), with a React
 Native UI scaffolded from
 [react-native-go](https://github.com/siddarthkay/react-native-go).
+
+<p align="center">
+  <a href="https://bladerunner.sh"><img src="docs/bladerunner-banner.jpg" alt="SyncUp is built and tested on BladeRunner, drop-in macOS and Linux runners for GitHub Actions" width="720"/></a>
+</p>
 
 ## Screenshots
 
@@ -81,7 +78,7 @@ Native UI scaffolded from
 - **Android:** [F-Droid](https://f-droid.org/en/packages/com.siddarthkay.syncup/)
 - **iOS:** [App Store](https://apps.apple.com/us/app/syncup-client/id6762605078)
 
-Release process lives in [docs/RELEASE.md](docs/RELEASE.md). Currently at v1.1.13.
+Release notes and APKs are on the [releases page](https://github.com/siddarthkay/syncup/releases).
 
 ## Architecture
 
@@ -182,7 +179,7 @@ If this is useful to you, a GitHub star is the signal I watch to
 decide what's worth continuing. Sponsorships cover the Apple developer
 account and testing devices, and they let me spend time on the harder
 iOS background work instead of billable client work.
-- [Star on GitHub](https://github.com/siddarthkay/syncthing-app)
+- [Star on GitHub](https://github.com/siddarthkay/syncup)
 - [Sponsor on GitHub](https://github.com/sponsors/siddarthkay)
 
 ## License
