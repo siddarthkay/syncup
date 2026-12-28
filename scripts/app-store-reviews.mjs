@@ -36,6 +36,8 @@ function loadPrivateKey(env) {
   }
 }
 
+const isOn = (value) => !['', '0', 'false'].includes(value);
+
 function readConfig(env) {
   const config = {
     keyId: envValue(env, 'APP_STORE_CONNECT_KEY_ID'),
@@ -43,7 +45,8 @@ function readConfig(env) {
     repo: envValue(env, 'GITHUB_REPOSITORY'),
     githubToken: envValue(env, 'GITHUB_TOKEN'),
     assignee: envValue(env, 'REVIEW_ASSIGNEE'),
-    dryRun: !['', '0', 'false'].includes(envValue(env, 'DRY_RUN')),
+    dryRun: isOn(envValue(env, 'DRY_RUN')),
+    refresh: isOn(envValue(env, 'REFRESH')),
   };
   const missing = [
     !config.keyId && 'APP_STORE_CONNECT_KEY_ID',
@@ -114,26 +117,49 @@ function toReview({ id, attributes, relationships }) {
   };
 }
 
-async function fetchReviews(http, token) {
-  const query = new URLSearchParams({
-    sort: '-createdDate',
-    limit: '200',
-    include: 'response',
-    'fields[customerReviews]': 'rating,title,body,reviewerNickname,createdDate,territory,response',
-    'fields[customerReviewResponses]': 'state',
-  });
-  const reviews = [];
-  let url = `${ASC_API}/v1/apps/${APP_ID}/customerReviews?${query}`;
+async function ascList(http, token, path, query) {
+  const items = [];
+  let url = `${ASC_API}${path}?${new URLSearchParams({ ...query, limit: '200' })}`;
   while (url) {
     // The token is sent wherever this link points.
     if (!url.startsWith(`${ASC_API}/`)) {
       throw new Error(`Unexpected page link from App Store Connect: ${url}`);
     }
     const page = await getWithRetry(http, url, { Authorization: `Bearer ${token}` });
-    reviews.push(...page.data.map(toReview));
+    items.push(...page.data);
     url = page.links?.next;
   }
-  return reviews;
+  return items;
+}
+
+async function fetchReviews(http, token) {
+  const items = await ascList(http, token, `/v1/apps/${APP_ID}/customerReviews`, {
+    sort: '-createdDate',
+    include: 'response',
+    'fields[customerReviews]': 'rating,title,body,reviewerNickname,createdDate,territory,response',
+    'fields[customerReviewResponses]': 'state',
+  });
+  return items.map(toReview);
+}
+
+// A review does not say which version it is about, so each version is asked
+// for its reviews, newest first, until every wanted review is placed.
+async function fetchVersions(http, token, reviewIds) {
+  const wanted = new Set(reviewIds);
+  const found = new Map();
+  if (wanted.size === 0) return found;
+  const appVersions = await ascList(http, token, `/v1/apps/${APP_ID}/appStoreVersions`, {
+    'fields[appStoreVersions]': 'versionString,createdDate',
+  });
+  const age = (version) => Date.parse(version.attributes.createdDate) || 0;
+  for (const { id, attributes } of appVersions.toSorted((a, b) => age(b) - age(a))) {
+    if (wanted.size === 0) break;
+    const path = `/v1/appStoreVersions/${encodeURIComponent(id)}/customerReviews`;
+    for (const review of await ascList(http, token, path, { 'fields[customerReviews]': 'rating' })) {
+      if (wanted.delete(review.id)) found.set(review.id, oneLine(attributes.versionString));
+    }
+  }
+  return found;
 }
 
 function githubClient(http, repo, token) {
@@ -161,7 +187,7 @@ async function fetchTrackedIssues(github) {
     const issues = await github.get(`/issues?labels=${LABEL}&state=all&per_page=100&page=${page}`);
     for (const issue of issues) {
       const marker = MARKER.exec(issue.body ?? '');
-      if (marker) tracked.set(marker[1], { number: issue.number, fingerprint: marker[2] });
+      if (marker) tracked.set(marker[1], { ...issue, fingerprint: marker[2] });
     }
     if (issues.length < 100) return tracked;
   }
@@ -188,6 +214,7 @@ export function renderIssue(review) {
     stars,
     escapeMarkdown(review.territory),
     new Date(review.createdAt).toISOString().slice(0, 10),
+    review.version && `version ${escapeMarkdown(review.version)}`,
     review.nickname && `by ${escapeMarkdown(review.nickname)}`,
   ].filter(Boolean);
   const quoted = [review.title && `**${escapeMarkdown(review.title)}**`, escapeMarkdown(review.body)]
@@ -196,7 +223,8 @@ export function renderIssue(review) {
     .split('\n')
     .map((line) => `> ${line.trim()}`.trimEnd())
     .join('\n');
-  const heading = `${stars} ${review.title || 'Untitled review'} (App Store, ${review.territory})`;
+  const store = review.version ? `App Store ${review.version}` : 'App Store';
+  const heading = `${stars} ${review.title || 'Untitled review'} (${store}, ${review.territory})`;
   const quote = `${facts.join(' · ')}\n\n${quoted}`;
   return {
     title: [...heading].slice(0, 200).join(''),
@@ -204,20 +232,27 @@ export function renderIssue(review) {
     body: [
       `<!-- app-store-review:${review.id}:${fingerprint(review)} -->`,
       quote,
-      `[Reply in App Store Connect](https://appstoreconnect.apple.com/apps/${APP_ID}) · ` +
+      `[Reply in App Store Connect](https://appstoreconnect.apple.com/apps/${APP_ID}/distribution/ratings/ios) · ` +
         `[Reviews on the App Store](https://apps.apple.com/app/id${APP_ID}?see-all=reviews)`,
     ].join('\n\n'),
   };
 }
 
-export function planWrites(reviews, tracked) {
+export function planWrites(reviews, tracked, refresh) {
   const writes = [];
   for (const review of [...reviews].sort((a, b) => a.createdAt - b.createdAt)) {
     const issue = tracked.get(review.id);
-    if (!issue && !review.answered) writes.push({ review });
-    if (issue && issue.fingerprint !== fingerprint(review)) writes.push({ review, issue });
+    const edited = Boolean(issue) && issue.fingerprint !== fingerprint(review);
+    const wanted = issue ? edited || refresh : !review.answered;
+    if (wanted) writes.push({ review, issue, edited });
   }
   return writes;
+}
+
+function changesSomething({ review, issue, edited }) {
+  if (!issue || edited) return true;
+  const { title, body } = renderIssue(review);
+  return title !== issue.title || body !== issue.body;
 }
 
 async function openIssue(github, review, assignee) {
@@ -233,18 +268,21 @@ async function openIssue(github, review, assignee) {
 
 // Comment first: it sends the email, and the next run repeats it if the
 // body update fails.
-async function reportEdit(github, review, issue) {
+async function updateIssue(github, { review, issue, edited }) {
   const { title, quote, body } = renderIssue(review);
-  await github.send('POST', `/issues/${issue.number}/comments`, {
-    body: `The customer edited this review. It now reads:\n\n${quote}`,
-  });
+  if (edited) {
+    await github.send('POST', `/issues/${issue.number}/comments`, {
+      body: `The customer edited this review. It now reads:\n\n${quote}`,
+    });
+  }
   await github.send('PATCH', `/issues/${issue.number}`, { title, body });
-  return `commented on #${issue.number}: ${title}`;
+  return `${edited ? 'commented on' : 'refreshed'} #${issue.number}: ${title}`;
 }
 
-function describe({ review, issue }) {
+function describe({ review, issue, edited }) {
   const { title } = renderIssue(review);
-  return issue ? `would comment on #${issue.number}: ${title}` : `would open: ${title}`;
+  if (!issue) return `would open: ${title}`;
+  return `would ${edited ? 'comment on' : 'refresh'} #${issue.number}: ${title}`;
 }
 
 const printLine = (line) => process.stdout.write(`${line}\n`);
@@ -254,9 +292,14 @@ export async function run({ env = process.env, fetchImpl = fetch, pause = sleep,
   const http = { fetch: fetchImpl, pause };
   const github = githubClient(http, config.repo, config.githubToken);
 
-  const reviews = await fetchReviews(http, signAscToken(config));
+  const token = signAscToken(config);
+  const reviews = await fetchReviews(http, token);
   const tracked = config.repo ? await fetchTrackedIssues(github) : new Map();
-  const writes = planWrites(reviews, tracked);
+  const planned = planWrites(reviews, tracked, config.refresh);
+  const versions = await fetchVersions(http, token, planned.map((write) => write.review.id));
+  const writes = planned
+    .map((write) => ({ ...write, review: { ...write.review, version: versions.get(write.review.id) } }))
+    .filter(changesSomething);
   const due = writes.slice(0, MAX_WRITES_PER_RUN);
 
   if (!config.dryRun && due.some((write) => !write.issue)) {
@@ -265,7 +308,7 @@ export async function run({ env = process.env, fetchImpl = fetch, pause = sleep,
   }
   for (const write of due) {
     if (config.dryRun) log(describe(write));
-    else if (write.issue) log(await reportEdit(github, write.review, write.issue));
+    else if (write.issue) log(await updateIssue(github, write));
     else log(await openIssue(github, write.review, config.assignee));
   }
 

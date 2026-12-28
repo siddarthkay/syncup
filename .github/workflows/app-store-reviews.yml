@@ -15,6 +15,10 @@ on:
         description: List what would be opened, open nothing
         type: boolean
         default: false
+      refresh:
+        description: Rewrite issues whose text is out of date
+        type: boolean
+        default: false
 
 concurrency:
   # Two runs at once could each open an issue for the same review.
@@ -48,4 +52,5 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           REVIEW_ASSIGNEE: ${{ github.repository_owner }}
           DRY_RUN: ${{ inputs.dry_run }}
+          REFRESH: ${{ inputs.refresh }}
         run: node scripts/app-store-reviews.mjs

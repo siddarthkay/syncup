@@ -47,7 +47,7 @@ function appleReview(id, fields = {}) {
   };
 }
 
-function normalized(id, fields) {
+function normalized(id, { version, ...fields } = {}) {
   const { attributes } = appleReview(id, fields);
   return {
     id,
@@ -57,18 +57,26 @@ function normalized(id, fields) {
     nickname: attributes.reviewerNickname,
     territory: attributes.territory,
     createdAt: Date.parse(attributes.createdDate),
+    version,
   };
 }
 
 const json = (status, body) => new Response(JSON.stringify(body), { status });
 
-function fakeApis({ pages, issues = [] }) {
-  const world = { issues: issues.map((issue, index) => ({ number: index + 1, ...issue })), writes: [], appleCalls: 0 };
+const REVIEWS_PATH = '/v1/apps/6762605078/customerReviews';
+
+function fakeApis({ pages, issues = [], versions = [] }) {
+  const world = { issues: issues.map((issue, index) => ({ number: index + 1, ...issue })), writes: [], appleCalls: [] };
 
   const apple = (url, init) => {
-    world.appleCalls += 1;
+    world.appleCalls.push(url.pathname);
     const token = decodeToken(init.headers.Authorization.replace('Bearer ', ''));
     if (!token.valid || token.claims.iss !== 'issuer-1') return json(401, { errors: [{ code: 'NOT_AUTHORIZED' }] });
+    if (url.pathname.endsWith('/appStoreVersions')) {
+      return json(200, { data: versions.map(({ reviews, ...attributes }) => ({ id: attributes.versionString, attributes })) });
+    }
+    const version = versions.find(({ versionString }) => url.pathname.includes(`/appStoreVersions/${versionString}/`));
+    if (version) return json(200, { data: version.reviews.map((id) => ({ id })) });
     const page = pages[Number(url.searchParams.get('cursor') ?? 0)];
     return typeof page === 'function' ? page(world) : json(200, page);
   };
@@ -103,7 +111,10 @@ async function poll(world, env = ENV) {
   return lines;
 }
 
-const tracked = (id, fields) => ({ body: renderIssue(normalized(id, fields)).body });
+function tracked(id, fields) {
+  const { title, body } = renderIssue(normalized(id, fields));
+  return { title, body };
+}
 
 test('the App Store Connect token is an ES256 JWT that lives five minutes', () => {
   const token = decodeToken(signAscToken({ keyId: 'KEY123', issuerId: 'issuer-1', privateKey, now: 1_000_000 }));
@@ -148,6 +159,47 @@ test('each new review becomes an assigned, labelled issue, oldest first', async 
 
   await poll(world);
   assert.equal(world.writes.filter((write) => write.path === '/issues').length, 2);
+});
+
+test('an issue names the version the review is about', async () => {
+  const world = fakeApis({
+    pages: [{ data: [appleReview('new')] }],
+    versions: [
+      { versionString: '1.1.10', createdDate: '2026-06-01T00:00:00Z', reviews: ['old'] },
+      { versionString: '1.1.18', createdDate: '2026-11-01T00:00:00Z', reviews: [] },
+      { versionString: '1.1.16', createdDate: '2026-09-01T00:00:00Z', reviews: ['new'] },
+    ],
+  });
+
+  await poll(world);
+
+  const [opened] = world.writes.filter((write) => write.path === '/issues');
+  assert.equal(opened.body.title, '★★★★★ Great (App Store 1.1.16, USA)');
+  assert.match(opened.body.body, /version 1\\\.1\\\.16/);
+  assert.ok(!world.appleCalls.includes('/v1/appStoreVersions/1.1.10/customerReviews'));
+
+  const before = world.appleCalls.length;
+  await poll(world);
+  assert.equal(world.appleCalls.length, before + 1);
+});
+
+test('a refresh rewrites out-of-date issues without a comment', async () => {
+  const world = fakeApis({
+    pages: [{ data: [appleReview('stale'), appleReview('current')] }],
+    versions: [{ versionString: '1.1.16', createdDate: '2026-09-01T00:00:00Z', reviews: ['stale', 'current'] }],
+    issues: [tracked('stale'), tracked('current', { version: '1.1.16' })],
+  });
+
+  await poll(world);
+  assert.deepEqual(world.writes, []);
+
+  await poll(world, { ...ENV, REFRESH: 'true' });
+  assert.deepEqual(
+    world.writes.map((write) => `${write.method} ${write.path}`),
+    ['PATCH /issues/1'],
+  );
+  assert.match(world.writes[0].body.title, /App Store 1\.1\.16/);
+  assert.match(world.writes[0].body.body, /distribution\/ratings\/ios/);
 });
 
 test('an edited review gets a comment and a refreshed issue, not a second issue', async () => {
@@ -214,7 +266,7 @@ test('every page of reviews is read, and a failed read is tried again', async ()
 
   await poll(world);
 
-  assert.equal(world.appleCalls, 3);
+  assert.equal(world.appleCalls.filter((path) => path === REVIEWS_PATH).length, 3);
   assert.equal(world.issues.length, 2);
 });
 
@@ -222,13 +274,13 @@ test('the token is not sent to a page link outside App Store Connect', async () 
   const world = fakeApis({ pages: [{ data: [], links: { next: 'https://example.com/v1/customerReviews' } }] });
 
   await assert.rejects(poll(world), /Unexpected page link/);
-  assert.equal(world.appleCalls, 1);
+  assert.equal(world.appleCalls.length, 1);
 });
 
 test('a refusal from App Store Connect fails the run at once', async () => {
   const world = fakeApis({ pages: [() => json(403, { errors: [{ code: 'FORBIDDEN_ERROR' }] })] });
 
   await assert.rejects(poll(world), /answered 403.*FORBIDDEN_ERROR/);
-  assert.equal(world.appleCalls, 1);
+  assert.equal(world.appleCalls.length, 1);
   assert.deepEqual(world.writes, []);
 });
